@@ -148,9 +148,13 @@ export function parseCSVText(
       ? etd || submitDate || eta || ""
       : eta || submitDate || etd || "";
     const isPastOrOld =
-      !existsInMaster && Boolean(opDate && opDate < "2026-11-01");
+      !existsInMaster && Boolean(opDate && opDate < "2026-01-01");
+    const hasValidCustomer = Boolean(
+      customer && !["-", "—", "ลูกค้าใหม่"].includes(customer)
+    );
     const isBlankDummy =
       !existsInMaster &&
+      !hasValidCustomer &&
       !clean(cols[idxCntr]) &&
       isNaN(gwVal as number) &&
       !clean(cols[idxMBL]) &&

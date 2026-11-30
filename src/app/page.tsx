@@ -7,7 +7,7 @@ import {
   getSnapshots,
   ADVANCE_ROWS,
 } from "@/lib/data-store";
-import { fetchJobsFromPostgres, fetchTransportFromPostgres } from "@/lib/db";
+import { fetchAdvancesFromPostgres, fetchJobsFromPostgres, fetchTransportFromPostgres } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
@@ -28,11 +28,15 @@ export default async function HomePage({
     edit?: string;
   };
 }) {
-  const pgJobs = await fetchJobsFromPostgres();
-  const pgTransport = await fetchTransportFromPostgres();
+  const [pgJobs, pgTransport, pgAdvances] = await Promise.all([
+    fetchJobsFromPostgres(),
+    fetchTransportFromPostgres(),
+    fetchAdvancesFromPostgres(),
+  ]);
 
   const jobs = pgJobs && pgJobs.length > 0 ? pgJobs : getJobs();
   const transport = pgTransport && pgTransport.length > 0 ? pgTransport : getTransport();
+  const advances = pgAdvances && pgAdvances.length > 0 ? pgAdvances : ADVANCE_ROWS;
   const quality = getQuality();
   const qualityAlerts = getQualityAlerts();
   const snapshots = getSnapshots();
@@ -55,7 +59,7 @@ export default async function HomePage({
       initialJobs={jobs}
       initialTransport={transport}
       quality={quality}
-      initialAdvances={ADVANCE_ROWS}
+      initialAdvances={advances}
       initialQualityAlerts={qualityAlerts}
       initialSnapshots={snapshots}
       initialPage={initialPage}

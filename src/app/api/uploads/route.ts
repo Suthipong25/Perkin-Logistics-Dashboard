@@ -72,8 +72,10 @@ export async function POST(req: NextRequest) {
           : [];
         const tripsToUpsert: any[] = Array.isArray(body.trips) ? body.trips : [];
 
+        let pgJobsSuccess = true;
         if (deltaJobs.length > 0) {
           const pgRes = await upsertJobsToPostgres(deltaJobs);
+          pgJobsSuccess = pgRes.success;
           if (!pgRes.success && IS_VERCEL) {
             return NextResponse.json(
               { ok: false, error: `ไม่สามารถบันทึกงานลง PostgreSQL ได้: ${pgRes.error || "Unknown DB error"}` },
@@ -101,7 +103,7 @@ export async function POST(req: NextRequest) {
           }
         }
 
-        const freshJobs = await getCurrentJobs();
+        const freshJobs = pgJobsSuccess ? await getCurrentJobs() : null;
         const freshTransport = await getCurrentTransport();
 
         return NextResponse.json({
@@ -110,7 +112,7 @@ export async function POST(req: NextRequest) {
           smartSync: true,
           jobsUpdated: deltaJobs.length,
           transportUpdated: tripsToUpsert.length,
-          totalJobs: freshJobs.length,
+          totalJobs: freshJobs ? freshJobs.length : undefined,
           totalTransport: freshTransport.length,
           jobs: freshJobs,
           transport: freshTransport,
@@ -398,8 +400,17 @@ export async function POST(req: NextRequest) {
               ? String(r.etd || r.submitDate || r.eta || "")
               : String(r.eta || r.submitDate || r.etd || "");
 
-            const isPastOrOld = !exists && Boolean(opDate && opDate < "2026-11-01");
-            const isBlankDummy = !exists && !r.containerType && !r.grossWeight && !r.bl && !r.commodity;
+            const isPastOrOld = !exists && Boolean(opDate && opDate < "2026-01-01");
+            const hasValidCustomer = Boolean(
+              r.customer && !["-", "—", "ลูกค้าใหม่"].includes(String(r.customer).trim())
+            );
+            const isBlankDummy =
+              !exists &&
+              !hasValidCustomer &&
+              !r.containerType &&
+              !r.grossWeight &&
+              !r.bl &&
+              !r.commodity;
             const isGenuineNew = !exists && !isPastOrOld && !isBlankDummy;
 
             const isActionable =

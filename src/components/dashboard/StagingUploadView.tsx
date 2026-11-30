@@ -334,9 +334,13 @@ export function StagingUploadView({
             ? r.etd || r.submitDate || r.eta || ""
             : r.eta || r.submitDate || r.etd || "";
           const isPastOrOld =
-            !existsInMaster && Boolean(opDate && opDate < "2026-11-01");
+            !existsInMaster && Boolean(opDate && opDate < "2026-01-01");
+          const hasValidCustomer = Boolean(
+            r.customer && !["-", "—", "ลูกค้าใหม่"].includes(String(r.customer).trim())
+          );
           const isBlankDummy =
             !existsInMaster &&
+            !hasValidCustomer &&
             !r.containerType &&
             !r.grossWeight &&
             !r.bl &&
@@ -757,7 +761,6 @@ export function StagingUploadView({
       const opDate = isExp
         ? stg.etd || stg.submitDate || stg.eta || ""
         : stg.eta || stg.submitDate || stg.etd || "";
-      if (opDate && opDate < "2026-11-01") continue;
       if (stg.isBlankDummy) continue;
 
       applyNew++;

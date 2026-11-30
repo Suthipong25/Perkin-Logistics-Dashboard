@@ -1,22 +1,26 @@
 import { NextResponse } from "next/server";
 import { getJobs, getTransport, getQuality, ADVANCE_ROWS } from "@/lib/data-store";
-import { fetchJobsFromPostgres, fetchTransportFromPostgres } from "@/lib/db";
+import { fetchAdvancesFromPostgres, fetchJobsFromPostgres, fetchTransportFromPostgres } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const pgJobs = await fetchJobsFromPostgres();
-  const pgTransport = await fetchTransportFromPostgres();
+  const [pgJobs, pgTransport, pgAdvances] = await Promise.all([
+    fetchJobsFromPostgres(),
+    fetchTransportFromPostgres(),
+    fetchAdvancesFromPostgres(),
+  ]);
 
   const jobs = pgJobs && pgJobs.length > 0 ? pgJobs : getJobs();
   const transport = pgTransport && pgTransport.length > 0 ? pgTransport : getTransport();
+  const advances = pgAdvances && pgAdvances.length > 0 ? pgAdvances : ADVANCE_ROWS;
 
   return NextResponse.json(
     {
       jobs,
       transport,
       quality: getQuality(),
-      advances: ADVANCE_ROWS,
+      advances,
       timestamp: new Date().toISOString(),
     },
     {

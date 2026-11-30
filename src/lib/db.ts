@@ -1,5 +1,5 @@
 import { Pool, PoolClient } from "pg";
-import { JobRecord, TransportRecord } from "@/types/dashboard";
+import { AdvanceRecord, JobRecord, TransportRecord } from "@/types/dashboard";
 
 let pool: Pool | null = null;
 let localPool: Pool | null = null;
@@ -179,6 +179,47 @@ export async function fetchTransportFromPostgres(): Promise<TransportRecord[] | 
   }
 }
 
+export async function fetchAdvancesFromPostgres(): Promise<AdvanceRecord[] | null> {
+  const p = getDbPool();
+  if (!p) return null;
+  try {
+    const res = await p.query(`
+      SELECT
+        adv_no AS "advNo",
+        COALESCE(job_no, '') AS "jobNo",
+        NULLIF(join_no, '') AS "joinNo",
+        NULLIF(obl, '') AS obl,
+        NULLIF(hbl, '') AS hbl,
+        COALESCE(customer, '') AS customer,
+        COALESCE(pay_to, '') AS "payTo",
+        COALESCE(branch, '') AS branch,
+        COALESCE(TO_CHAR(adv_date, 'YYYY-MM-DD'), '') AS "advDate",
+        COALESCE(amount, 0)::float8 AS amount,
+        COALESCE(company_receipt, 0)::float8 AS "companyReceipt",
+        COALESCE(customer_receipt, 0)::float8 AS "customerReceipt",
+        COALESCE(no_receipt, 0)::float8 AS "noReceipt",
+        COALESCE(cleared, 0)::float8 AS cleared,
+        COALESCE(diff, 0)::float8 AS diff,
+        COALESCE(clear_no, '') AS "clearNo",
+        TO_CHAR(clear_date, 'YYYY-MM-DD') AS "clearDate",
+        NULLIF(rec_pay_doc_no, '') AS "recPayDocNo",
+        NULLIF(status_raw, '') AS "statusRaw",
+        NULLIF(batch_adv_no, '') AS "batchAdvNo",
+        NULLIF(batch_adv_status, '') AS "batchAdvStatus",
+        COALESCE(shipping, '') AS shipping,
+        COALESCE(age_days, 0) AS "ageDays",
+        COALESCE(state, 'pending') AS state,
+        COALESCE(note, '') AS note
+      FROM public.advances
+      ORDER BY adv_date DESC NULLS LAST, adv_no DESC;
+    `);
+    return res.rows as AdvanceRecord[];
+  } catch (err) {
+    console.warn("[DB] Failed to fetch advances from PostgreSQL:", err);
+    return null;
+  }
+}
+
 export async function updateJobInPostgres(
   jobNo: string,
   patch: Partial<JobRecord>
@@ -214,7 +255,12 @@ export async function updateJobInPostgres(
   const values: any[] = [];
   let paramIdx = 1;
 
-  for (const [key, val] of Object.entries(patch)) {
+  const effectivePatch: Partial<JobRecord> = { ...patch };
+  if (effectivePatch.customer !== undefined && effectivePatch.consignee === undefined) {
+    effectivePatch.consignee = effectivePatch.customer;
+  }
+
+  for (const [key, val] of Object.entries(effectivePatch)) {
     if (key in fieldMap) {
       setClauses.push(`${fieldMap[key]} = $${paramIdx++}`);
       values.push(val === "" ? null : val);
@@ -234,7 +280,12 @@ export async function updateJobInPostgres(
         values
       );
 
-      for (const [key, val] of Object.entries(patch)) {
+      const effectivePatch: Partial<JobRecord> = { ...patch };
+  if (effectivePatch.customer !== undefined && effectivePatch.consignee === undefined) {
+    effectivePatch.consignee = effectivePatch.customer;
+  }
+
+  for (const [key, val] of Object.entries(effectivePatch)) {
         if (key in fieldMap && key !== "version") {
           await client.query(
             `INSERT INTO public.job_history (job_no, field_name, new_value, source_file, changed_at)

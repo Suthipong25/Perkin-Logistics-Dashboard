@@ -145,10 +145,15 @@ export default function JobDrawer({
         throw new Error(resData.error || "เกิดข้อผิดพลาดในการบันทึกข้อมูล");
       }
 
-      const returnedJob = resData.job || {
-        ...selectedJob,
-        ...patch,
-        version: resData.version || (selectedJob.version || 1) + 1,
+      const returnedJob: JobRecord = {
+        ...(resData.job || {
+          ...selectedJob,
+          ...patch,
+          version: resData.version || (selectedJob.version || 1) + 1,
+        }),
+        status: selectedJob.status,
+        statusDetail: selectedJob.statusDetail,
+        statusRaw: selectedJob.statusRaw,
       };
       returnedJob.nextAction = computeNextAction(returnedJob);
       onJobUpdated(returnedJob);
@@ -185,8 +190,11 @@ export default function JobDrawer({
       if (!resp.ok || !resData.ok) {
         throw new Error(resData.error || "เกิดข้อผิดพลาดในการบันทึกข้อความสถานะ");
       }
-      const updated: JobRecord = resData.job || {
-        ...selectedJob,
+      const updated: JobRecord = {
+        ...(resData.job || selectedJob),
+        status: selectedJob.status,
+        statusDetail: selectedJob.statusDetail,
+        statusRaw: selectedJob.statusRaw,
         updateStatus: formattedStatus,
         version: resData.version || (selectedJob.version || 1) + 1,
       };

@@ -99,8 +99,8 @@ export async function GET(
 ) {
   const jobNo = decodeURIComponent(params.jobNo);
   const currentJob =
-    getJobs().find((j) => j.jobNo === jobNo) ||
-    (await fetchJobByNoFromPostgres(jobNo));
+    (await fetchJobByNoFromPostgres(jobNo)) ||
+    getJobs().find((j) => j.jobNo === jobNo);
   if (!currentJob) {
     return NextResponse.json({ error: "ไม่พบหมายเลขงานนี้" }, { status: 404 });
   }
@@ -116,8 +116,8 @@ export async function PATCH(
 
   // 1. ตรวจสอบว่ามีหมายเลขงานอยู่ในระบบหรือไม่ (ค้นหา O(1) ด้วย job_no จากหน่วยความจำหรือ Supabase)
   const currentJob =
-    getJobs().find((j) => j.jobNo === jobNo) ||
-    (await fetchJobByNoFromPostgres(jobNo));
+    (await fetchJobByNoFromPostgres(jobNo)) ||
+    getJobs().find((j) => j.jobNo === jobNo);
   if (!currentJob) {
     return NextResponse.json({ error: "ไม่พบหมายเลขงานนี้" }, { status: 404 });
   }
@@ -227,11 +227,17 @@ export async function PATCH(
     version: nextVersion,
   });
 
-  const finalJob = updated || {
-    ...currentJob,
-    ...sanitizedPatch,
-    version: nextVersion,
-  };
+  const finalJob = dbSynced
+    ? {
+        ...currentJob,
+        ...sanitizedPatch,
+        version: nextVersion,
+      }
+    : updated || {
+        ...currentJob,
+        ...sanitizedPatch,
+        version: nextVersion,
+      };
 
   return NextResponse.json({
     ok: true,

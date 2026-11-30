@@ -285,6 +285,17 @@ export default function JobsTable({
    * 1.0 CUSTOMER / IMPORTER OPTIONS (MEMOIZED)
    * รายชื่อผู้นำเข้า / ส่งออกตามบริบทเดือนและบริการที่เลือก
    * ========================================================================== */
+  const normalizeTraderName = (val?: string | null): string => {
+    const cleaned = String(val || "").replace(/\s+/g, " ").trim();
+    if (!cleaned || cleaned === "-" || cleaned === "—" || cleaned === "ลูกค้าใหม่") {
+      return "";
+    }
+    return cleaned;
+  };
+
+  const getJobTraderName = (j: JobRecord): string =>
+    normalizeTraderName(j.consignee) || normalizeTraderName(j.customer);
+
   const customerOptions = useMemo(() => {
     let baseList = jobs;
     if (selectedMonths.length > 0) {
@@ -296,7 +307,7 @@ export default function JobsTable({
     }
     const map = new Map<string, number>();
     for (const j of baseList) {
-      const c = (j.consignee || j.customer || "").trim();
+      const c = getJobTraderName(j);
       if (c) {
         map.set(c, (map.get(c) || 0) + 1);
       }
@@ -321,10 +332,12 @@ export default function JobsTable({
       baseList = baseList.filter((j) => j.service === serviceFilter);
     }
     if (selectedCustomers.length > 0) {
-      const targetSet = new Set(selectedCustomers.map((c) => c.trim().toLowerCase()));
+      const targetSet = new Set(
+        selectedCustomers.map((c) => normalizeTraderName(c).toLowerCase()).filter(Boolean)
+      );
       baseList = baseList.filter((j) => {
-        const c1 = (j.consignee || "").trim().toLowerCase();
-        const c2 = (j.customer || "").trim().toLowerCase();
+        const c1 = normalizeTraderName(j.consignee).toLowerCase();
+        const c2 = normalizeTraderName(j.customer).toLowerCase();
         return targetSet.has(c1) || targetSet.has(c2);
       });
     }
@@ -364,10 +377,12 @@ export default function JobsTable({
 
     // 2.2.1 กรองตามผู้นำเข้า / ส่งออก (Importer / Customer — รองรับหลายบริษัท)
     if (selectedCustomers.length > 0) {
-      const targetSet = new Set(selectedCustomers.map((c) => c.trim().toLowerCase()));
+      const targetSet = new Set(
+        selectedCustomers.map((c) => normalizeTraderName(c).toLowerCase()).filter(Boolean)
+      );
       list = list.filter((j) => {
-        const c1 = (j.consignee || "").trim().toLowerCase();
-        const c2 = (j.customer || "").trim().toLowerCase();
+        const c1 = normalizeTraderName(j.consignee).toLowerCase();
+        const c2 = normalizeTraderName(j.customer).toLowerCase();
         return targetSet.has(c1) || targetSet.has(c2);
       });
     }
@@ -708,11 +723,11 @@ export default function JobsTable({
 
               <div className="max-h-[280px] overflow-y-auto divide-y divide-slate-50 p-1" role="listbox" aria-multiselectable="true">
                 {customerOptions
-                  .filter((c) =>
-                    !customerSearch.trim()
-                      ? true
-                      : c.name.toLowerCase().includes(customerSearch.trim().toLowerCase())
-                  )
+                  .filter((c) => {
+                    const qNorm = customerSearch.replace(/\s+/g, " ").trim().toLowerCase();
+                    if (!qNorm) return true;
+                    return c.name.replace(/\s+/g, " ").toLowerCase().includes(qNorm);
+                  })
                   .map((c) => {
                     const checked = selectedCustomers.includes(c.name);
                     return (
@@ -1050,9 +1065,11 @@ export default function JobsTable({
               .map((j) => {
                 const sm = serviceMeta(j.service);
                 const st = statusMeta(j);
-                const mainTrader = j.consignee || j.customer || "—";
+                const mainTrader = getJobTraderName(j) || "—";
                 const showSubCust =
-                  j.customer && j.consignee && j.customer !== j.consignee;
+                  Boolean(normalizeTraderName(j.customer)) &&
+                  Boolean(normalizeTraderName(j.consignee)) &&
+                  normalizeTraderName(j.customer) !== normalizeTraderName(j.consignee);
                 const isHighlighted = highlightedJobNo === j.jobNo;
 
                 return (
