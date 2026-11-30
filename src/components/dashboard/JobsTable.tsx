@@ -297,11 +297,8 @@ export default function JobsTable({
     normalizeTraderName(j.consignee) || normalizeTraderName(j.customer);
 
   const customerOptions = useMemo(() => {
+    // ไม่กรองตาม selectedMonths เพื่อให้ทุกบริษัทปรากฏในช่องค้นหาเสมอ
     let baseList = jobs;
-    if (selectedMonths.length > 0) {
-      const mSet = new Set(selectedMonths);
-      baseList = baseList.filter((j) => mSet.has(getJobMonth(j) || ""));
-    }
     if (serviceFilter !== "all") {
       baseList = baseList.filter((j) => j.service === serviceFilter);
     }
@@ -315,7 +312,7 @@ export default function JobsTable({
     return Array.from(map.entries())
       .map(([name, count]) => ({ name, count }))
       .sort((a, b) => a.name.localeCompare(b.name, "th"));
-  }, [jobs, selectedMonths, serviceFilter]);
+  }, [jobs, serviceFilter]);
 
   /* ==========================================================================
    * 1.1 FWD SYSTEM STATUS COUNTS (MEMOIZED)
