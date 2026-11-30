@@ -102,28 +102,28 @@ npm install
 
 # --- 1. Supabase PostgreSQL Cloud (ฐานข้อมูลหลักสำหรับการเข้าถึงผ่าน Web & Cloud) ---
 # แนะนำใช้พอร์ต 6543 (Transaction Pooler - IPv4) เพื่อป้องกันปัญหา IPv6 บน Windows LAN
-DATABASE_URL="postgresql://postgres.vdygytdzouvqwypbgqmd:Perkin2Logistics@aws-1-ap-northeast-1.pooler.supabase.com:6543/postgres?pgbouncer=true"
+DATABASE_URL="postgresql://postgres.vdygytdzouvqwypbgqmd:<DB_PASSWORD>@aws-1-ap-northeast-1.pooler.supabase.com:6543/postgres?pgbouncer=true"
 
 # พอร์ต 5432 (Session Mode สำหรับรัน DDL / Schema Migration)
-DIRECT_URL="postgresql://postgres.vdygytdzouvqwypbgqmd:Perkin2Logistics@aws-1-ap-northeast-1.pooler.supabase.com:5432/postgres"
+DIRECT_URL="postgresql://postgres.vdygytdzouvqwypbgqmd:<DB_PASSWORD>@aws-1-ap-northeast-1.pooler.supabase.com:5432/postgres"
 
 # ตัวแปรเสริมสำหรับการเชื่อมต่อผ่าน Web / Ingestion Script
-DATABASE_URL_WEB="postgresql://postgres.vdygytdzouvqwypbgqmd:Perkin2Logistics@aws-1-ap-northeast-1.pooler.supabase.com:6543/postgres?pgbouncer=true"
-DATABASE_URL_INGEST="postgresql://postgres.vdygytdzouvqwypbgqmd:Perkin2Logistics@aws-1-ap-northeast-1.pooler.supabase.com:5432/postgres"
+DATABASE_URL_WEB="postgresql://postgres.vdygytdzouvqwypbgqmd:<DB_PASSWORD>@aws-1-ap-northeast-1.pooler.supabase.com:6543/postgres?pgbouncer=true"
+DATABASE_URL_INGEST="postgresql://postgres.vdygytdzouvqwypbgqmd:<DB_PASSWORD>@aws-1-ap-northeast-1.pooler.supabase.com:5432/postgres"
 
 # --- 2. Local LAN PostgreSQL (ฐานข้อมูลสำรองภายในออฟฟิศ) ---
-DATABASE_URL_LOCAL="postgresql://postgres:Perkin2Logistics@192.168.1.153:5432/Test001"
+DATABASE_URL_LOCAL="postgresql://postgres:<DB_PASSWORD>@192.168.1.153:5432/Test001"
 
 # ข้อมูลเชื่อมต่อมาตรฐานสำหรับ psql หรือ python script
 PGHOST="aws-1-ap-northeast-1.pooler.supabase.com"
 PGPORT=5432
 PGDATABASE="postgres"
 PGUSER="postgres.vdygytdzouvqwypbgqmd"
-PGPASSWORD="Perkin2Logistics"
+PGPASSWORD="<DB_PASSWORD>"
 
 # --- 3. Security & Webhooks ---
-WEBHOOK_HMAC_SECRET="webhook-secret-perkin-2026"
-AUTH_SESSION_SECRET="auth-secret-perkin-2026"
+WEBHOOK_HMAC_SECRET="<WEBHOOK_HMAC_SECRET>"
+AUTH_SESSION_SECRET="<AUTH_SESSION_SECRET>"
 MAX_UPLOAD_BYTES=26214400
 
 # (ทางเลือก) ปลายทาง Webhook ของ n8n เมื่อมีการแก้ไขงานผ่าน Drawer

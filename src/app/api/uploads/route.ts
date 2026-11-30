@@ -14,23 +14,17 @@
  * ============================================================================
  */
 import { NextRequest, NextResponse } from "next/server";
-import { execFile } from "child_process";
-import { promisify } from "util";
-import fs from "fs/promises";
-import fsSync from "fs";
-import os from "os";
-import path from "path";
 import { getJobs, getTransport } from "@/lib/data-store";
 import {
   fetchJobsFromPostgres,
   fetchTransportFromPostgres,
   upsertJobsToPostgres,
   upsertTransportToPostgres,
+  getDbPool,
 } from "@/lib/db";
 import { parseUploadedExcelBuffer, stripModeSuffix } from "@/lib/excel-parser";
 import { JobRecord, TransportRecord } from "@/types/dashboard";
 import {
-  resolveScript,
   mergeStagingJobRows,
   syncJobsToLocalMirror,
   syncTransportToLocalMirror,
@@ -38,10 +32,12 @@ import {
   buildNewJob,
 } from "@/lib/upload-sync-helpers";
 
-const execFileAsync = promisify(execFile);
 export const dynamic = "force-dynamic";
 
 const IS_VERCEL = Boolean(process.env.VERCEL);
+
+/** ถ้าอยู่บน Vercel หรือตั้งค่าฐานข้อมูลไว้ การบันทึกลง DB ล้มเหลว = บันทึกไม่สำเร็จ */
+const isDbRequired = () => IS_VERCEL || Boolean(getDbPool());
 
 async function getCurrentJobs(): Promise<JobRecord[]> {
   const pg = await fetchJobsFromPostgres();
@@ -76,7 +72,7 @@ export async function POST(req: NextRequest) {
         if (deltaJobs.length > 0) {
           const pgRes = await upsertJobsToPostgres(deltaJobs);
           pgJobsSuccess = pgRes.success;
-          if (!pgRes.success && IS_VERCEL) {
+          if (!pgRes.success && isDbRequired()) {
             return NextResponse.json(
               { ok: false, error: `ไม่สามารถบันทึกงานลง PostgreSQL ได้: ${pgRes.error || "Unknown DB error"}` },
               { status: 500 }
@@ -86,7 +82,7 @@ export async function POST(req: NextRequest) {
 
         if (tripsToUpsert.length > 0) {
           const pgTransRes = await upsertTransportToPostgres(tripsToUpsert);
-          if (!pgTransRes.success && IS_VERCEL) {
+          if (!pgTransRes.success && isDbRequired()) {
             return NextResponse.json(
               { ok: false, error: `ไม่สามารถบันทึกเที่ยวรถลง PostgreSQL ได้: ${pgTransRes.error || "Unknown DB error"}` },
               { status: 500 }
@@ -127,7 +123,7 @@ export async function POST(req: NextRequest) {
         const jobsToUpsert = deltaJobs ?? fullJobs ?? [];
 
         const pgResult = await upsertJobsToPostgres(jobsToUpsert);
-        if (!pgResult.success && IS_VERCEL) {
+        if (!pgResult.success && isDbRequired()) {
           return NextResponse.json(
             { ok: false, error: `ไม่สามารถบันทึกลงฐานข้อมูล PostgreSQL ได้: ${pgResult.error || "Unknown DB error"}` },
             { status: 500 }
@@ -160,7 +156,7 @@ export async function POST(req: NextRequest) {
       if (body.action === "apply_transport" && Array.isArray(body.trips)) {
         const tripsToUpsert: any[] = body.trips;
         const pgResult = await upsertTransportToPostgres(tripsToUpsert);
-        if (!pgResult.success && IS_VERCEL) {
+        if (!pgResult.success && isDbRequired()) {
           return NextResponse.json(
             { ok: false, error: `ไม่สามารถบันทึกเที่ยวรถลง PostgreSQL ได้: ${pgResult.error || "Unknown DB error"}` },
             { status: 500 }
@@ -254,43 +250,14 @@ export async function POST(req: NextRequest) {
           fileNameLower.endsWith(".xlsx") && fileNameLower.includes("job_daily");
 
         if (isBookingMaster || isTransportMaster) {
-          if (IS_VERCEL) {
-            return NextResponse.json(
-              {
-                ok: false,
-                error:
-                  "ไฟล์ Master ขนาดใหญ่ (2026 Booking Report / JOB_Daily) กรุณาซิงค์ผ่านเครื่อง Local ส่วนไฟล์รายงานประจำวัน (.xls/.xlsx/.csv) รองรับบนเว็บ Production นี้ได้ทันทีครับ",
-              },
-              { status: 400 }
-            );
-          }
-
-          const tmpDir = path.join(os.tmpdir(), "perkin-uploads");
-          await fs.mkdir(tmpDir, { recursive: true });
-          const tempPath = path.join(tmpDir, `${Date.now()}_${file.name}`);
-          await fs.writeFile(tempPath, buffer);
-
-          const pythonExe = process.env.PYTHON_PATH || "python";
-          const pipelineScript = resolveScript("standardize_pipeline.py");
-          if (fsSync.existsSync(pipelineScript)) {
-            await execFileAsync(pythonExe, [pipelineScript]);
-          }
-          await fs.unlink(tempPath).catch(() => {});
-          const freshJobs = getJobs();
-          const freshTransport = getTransport();
-          await upsertJobsToPostgres(freshJobs).catch(() => {});
-          await upsertTransportToPostgres(freshTransport).catch(() => {});
-
-          return NextResponse.json({
-            ok: true,
-            directApplied: true,
-            fileName: file.name,
-            totalJobs: freshJobs.length,
-            totalTransport: freshTransport.length,
-            jobs: freshJobs,
-            transport: freshTransport,
-            message: `อัปเดตไฟล์ Master สำเร็จ! พบข้อมูล ${freshJobs.length} งาน และ ${freshTransport.length} เที่ยวรถ`,
-          });
+          // ระบบยังไม่อ่านไฟล์ Master ที่อัปโหลด (pipeline อ่านจาก path ตายตัว) จึงปฏิเสธแทนการแจ้งว่าสำเร็จ
+          return NextResponse.json(
+            {
+              ok: false,
+              error: `ยังไม่รองรับการอัปโหลดไฟล์ Master หรือ .xlsx ขนาดเกิน 2MB ผ่านหน้าเว็บ (${file.name}) ไม่มีข้อมูลใดถูกบันทึก`,
+            },
+            { status: 400 }
+          );
         }
 
         // Daily / Departmental reports
@@ -496,11 +463,29 @@ export async function POST(req: NextRequest) {
           (t) => t.isNew || t.isDateChanged || t.isDriverChanged || (t as any).isPlateChanged
         );
 
-        if (actionableJobsToApply.length > 0) {
-          await upsertJobsToPostgres(actionableJobsToApply);
+        const jobsResult = await upsertJobsToPostgres(actionableJobsToApply);
+        if (!jobsResult.success && isDbRequired()) {
+          return NextResponse.json(
+            { ok: false, error: `ซิงค์อัตโนมัติไม่สำเร็จ บันทึกงานไม่ได้: ${jobsResult.error || "Unknown DB error"}` },
+            { status: 500 }
+          );
         }
-        if (actionableTripsToApply.length > 0) {
-          await upsertTransportToPostgres(actionableTripsToApply);
+        const tripsResult = await upsertTransportToPostgres(actionableTripsToApply);
+        if (!tripsResult.success && isDbRequired()) {
+          const savedNote = actionableJobsToApply.length > 0 ? " (ส่วนงานบันทึกแล้ว)" : "";
+          return NextResponse.json(
+            { ok: false, error: `ซิงค์อัตโนมัติไม่สำเร็จ บันทึกเที่ยวรถไม่ได้${savedNote}: ${tripsResult.error || "Unknown DB error"}` },
+            { status: 500 }
+          );
+        }
+
+        if (!IS_VERCEL) {
+          try {
+            if (actionableJobsToApply.length > 0) await syncJobsToLocalMirror(actionableJobsToApply);
+            if (actionableTripsToApply.length > 0) await syncTransportToLocalMirror(actionableTripsToApply);
+          } catch (mirrorErr) {
+            console.warn("[UPLOAD] Local mirror sync warning:", mirrorErr);
+          }
         }
 
         const freshJobs = await getCurrentJobs();

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import { getJobs, updateJobInMemory } from "@/lib/data-store";
-import { updateJobInPostgres, fetchJobByNoFromPostgres } from "@/lib/db";
+import { updateJobInPostgres, fetchJobByNoFromPostgres, getDbPool } from "@/lib/db";
 
 const SHEET_COLUMN_MAP: Record<
   string,
@@ -112,7 +112,10 @@ export async function PATCH(
   { params }: { params: { jobNo: string } }
 ) {
   const jobNo = decodeURIComponent(params.jobNo);
-  const body = await req.json();
+  const body = await req.json().catch(() => null);
+  if (!body || typeof body !== "object") {
+    return NextResponse.json({ ok: false, error: "รูปแบบข้อมูลไม่ถูกต้อง" }, { status: 400 });
+  }
 
   // 1. ตรวจสอบว่ามีหมายเลขงานอยู่ในระบบหรือไม่ (ค้นหา O(1) ด้วย job_no จากหน่วยความจำหรือ Supabase)
   const currentJob =
@@ -122,8 +125,7 @@ export async function PATCH(
     return NextResponse.json({ error: "ไม่พบหมายเลขงานนี้" }, { status: 404 });
   }
 
-  // 2. ตรวจสิทธิ์ผู้ใช้ (อนุญาตให้แก้ไขหมายเลขเอกสาร B/L, MBL, HBL, Invoice, Container, ETD/ETA, Update Status, Remark ได้)
-  const role = req.headers.get("x-user-role") || body.role || "ops";
+  // 2. ฟิลด์ที่แก้ได้ (ยังไม่มีระบบ auth จึงไม่เชื่อ role จาก client และไม่เปิดให้แก้ customer/consignee)
 
   // Whitelist ฟิลด์ที่อนุญาตให้แก้ไขผ่านหน้าเว็บ (ไม่รวม status / statusDetail / statusRaw เพราะสถานะจะเปลี่ยนเฉพาะเมื่ออัปโหลดไฟล์เอกสารเท่านั้น)
   const allowedKeys = [
@@ -135,6 +137,7 @@ export async function PATCH(
     "containerType",
     "etd",
     "eta",
+    "jobDate",
     "draftDate",
     "customsDate",
     "doDate",
@@ -147,7 +150,6 @@ export async function PATCH(
     "cleared",
     "updateStatus",
     "remark",
-    ...(role === "admin" ? ["customer", "consignee"] : []),
   ];
 
   const sanitizedPatch: Record<string, any> = {};
@@ -162,11 +164,28 @@ export async function PATCH(
   const nextVersion =
     Math.max(currentVersion, Number(body.expectedVersion) || 1) + 1;
 
-  // 4. สร้างรายการแก้ไขและส่ง Webhook ไปหา n8n (POST /webhook/job-edit-v031)
+  // 4. บันทึกลง PostgreSQL ก่อน — ถ้าบันทึกไม่ได้ต้องแจ้ง error ห้ามตอบว่าสำเร็จ
+  const dbRequired = Boolean(process.env.VERCEL) || Boolean(getDbPool());
+  const dbSynced = await updateJobInPostgres(jobNo, {
+    ...sanitizedPatch,
+    version: nextVersion,
+  }).catch((err) => {
+    console.error("[DB] update connection error:", err);
+    return false;
+  });
+  if (dbRequired && !dbSynced) {
+    return NextResponse.json(
+      { ok: false, error: "บันทึกลงฐานข้อมูลไม่สำเร็จ ข้อมูลยังไม่ถูกแก้ไข กรุณาลองใหม่" },
+      { status: 500 }
+    );
+  }
+
+  // 5. สร้างรายการแก้ไขและส่ง Webhook ไปหา n8n (POST /webhook/job-edit-v031)
   const editId = crypto.randomUUID();
   const sourceSheet = currentJob.sourceSheet || currentJob.service || "SEA Import";
   const sourceRow = currentJob.sourceRow || 2;
-  const cols = SHEET_COLUMN_MAP[sourceSheet] || SHEET_COLUMN_MAP["SEA Import"];
+  // sourceSheet อาจเป็นชื่อเดือน จึงเลือก map จากประเภทบริการเป็นลำดับถัดไป (ไม่พบ = ไม่ส่ง webhook)
+  const cols = SHEET_COLUMN_MAP[sourceSheet] || SHEET_COLUMN_MAP[currentJob.service];
 
   const webhookPayload = {
     editId,
@@ -176,26 +195,24 @@ export async function PATCH(
     expectedVersion: currentVersion,
     excelColMap: cols,
     changes: {
-      status: body.status,
-      statusDetail: body.statusDetail,
-      etd: body.etd,
-      eta: body.eta,
-      draftDate: body.draftDate,
-      customsDate: body.customsDate,
-      doDate: body.doDate,
-      clearDate: body.clearDate,
-      advanceDate: body.advanceDate,
-      updateStatus: body.updateStatus,
-      remark: body.remark,
+      etd: sanitizedPatch.etd,
+      eta: sanitizedPatch.eta,
+      draftDate: sanitizedPatch.draftDate,
+      customsDate: sanitizedPatch.customsDate,
+      doDate: sanitizedPatch.doDate,
+      clearDate: sanitizedPatch.clearDate,
+      advanceDate: sanitizedPatch.advanceDate,
+      updateStatus: sanitizedPatch.updateStatus,
+      remark: sanitizedPatch.remark,
     },
   };
 
   const n8nWebhookUrl = process.env.N8N_EDIT_WEBHOOK_URL;
+  const secret = process.env.WEBHOOK_HMAC_SECRET;
   let syncedViaN8n = false;
-  if (n8nWebhookUrl) {
+  if (n8nWebhookUrl && secret && cols) {
     try {
       const rawBody = JSON.stringify(webhookPayload);
-      const secret = process.env.WEBHOOK_HMAC_SECRET || "perkin-logistics-secret";
       const signature = crypto
         .createHmac("sha256", secret)
         .update(rawBody)
@@ -208,6 +225,7 @@ export async function PATCH(
           "X-Signature": signature,
         },
         body: rawBody,
+        signal: AbortSignal.timeout(8000),
       });
       syncedViaN8n = resp.ok;
     } catch {
@@ -215,14 +233,8 @@ export async function PATCH(
     }
   }
 
-  // 5. อัปเดตข้อมูลในระบบเว็บและเพิ่มเลข version + 1
+  // 6. อัปเดตข้อมูลในระบบเว็บ (local mirror)
   const updated = updateJobInMemory(jobNo, {
-    ...sanitizedPatch,
-    version: nextVersion,
-  });
-
-  // 6. Direct sync to Supabase PostgreSQL (functions in Node.js serverless & local)
-  const dbSynced = await updateJobInPostgres(jobNo, {
     ...sanitizedPatch,
     version: nextVersion,
   });
@@ -242,7 +254,7 @@ export async function PATCH(
   return NextResponse.json({
     ok: true,
     editId,
-    syncedToExcel: true,
+    syncedToExcel: syncedViaN8n,
     syncedViaN8n,
     syncedToDb: dbSynced,
     job: finalJob,

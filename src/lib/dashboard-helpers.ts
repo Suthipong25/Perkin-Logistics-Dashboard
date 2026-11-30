@@ -116,6 +116,11 @@ export function pct(a: number, b: number): number {
  * 3. ฟิลด์ job.jobDate
  * 4. รูปแบบ Job No (เช่น SI2610xxx -> เดือน 10 ปี 2026)
  */
+/** งานขาออกหรือไม่ (ดูจากบริการ หรือ prefix ของเลขงาน) */
+export function isExportJob(job: JobRecord): boolean {
+  return (job.service || "").includes("Export") || /^(SH)?(SE|AE)/i.test(job.jobNo || "");
+}
+
 const SHEET_MONTH_MAP: Record<string, string> = {
   Jan: "2026-01", Feb: "2026-02", Mar: "2026-03", Apr: "2026-04",
   May: "2026-05", Jun: "2026-06", July: "2026-07", Aug: "2026-08",
@@ -124,14 +129,12 @@ const SHEET_MONTH_MAP: Record<string, string> = {
 
 export function getJobMonth(job: JobRecord): string | null {
   if (job.month && /^\d{4}-\d{2}/.test(job.month)) return job.month.slice(0, 7);
-  const isExp =
-    (job.service || "").includes("Export") ||
-    /^(SH)?(SE|AE)/i.test(job.jobNo || "");
+  const isExp = isExportJob(job);
   const primaryDate = isExp ? (job.etd || job.eta) : (job.eta || job.etd);
   if (primaryDate && /^\d{4}-\d{2}/.test(primaryDate)) return primaryDate.slice(0, 7);
   if (job.jobDate && /^\d{4}-\d{2}/.test(job.jobDate)) return job.jobDate.slice(0, 7);
   if (job.sourceSheet && SHEET_MONTH_MAP[job.sourceSheet]) return SHEET_MONTH_MAP[job.sourceSheet];
-  const m = job.jobNo.match(/^[A-Za-z]+(\d{2})(\d{2})/);
+  const m = (job.jobNo || "").match(/^[A-Za-z]+(\d{2})(\d{2})/);
   if (m && Number(m[2]) >= 1 && Number(m[2]) <= 12) {
     return `20${m[1]}-${m[2]}`;
   }
@@ -144,12 +147,7 @@ export function getJobMonth(job: JobRecord): string | null {
  * - งานขาออก (Export): ยึดตาม ETD (วันเรือ/เครื่องบินตัดรอบออกจากไทย)
  */
 export function daysOpen(job: JobRecord): number | null {
-  const isExport =
-    job.service.includes("Export") ||
-    job.jobNo.startsWith("SE") ||
-    job.jobNo.startsWith("AE") ||
-    job.jobNo.startsWith("SHSE") ||
-    job.jobNo.startsWith("SHAE");
+  const isExport = isExportJob(job);
   const targetDateStr = (!isExport && job.eta && isValidIso(job.eta))
     ? job.eta
     : (job.etd && isValidIso(job.etd) ? job.etd : job.jobDate);
@@ -157,7 +155,7 @@ export function daysOpen(job: JobRecord): number | null {
 
   // Sanity Guard: ป้องกันวันค้างเทียม (False Overdue) จากวันที่สลับฟอร์แมต
   // งานที่เปิดในเดือน M (เช่น 2610 = ต.ค.) จะไม่มีเหตุการณ์เกินกำหนดตั้งแต่ต้นปี (ม.ค.-ก.ค.)
-  const m = job.jobNo.match(/^[A-Za-z]+(\d{2})(\d{2})/);
+  const m = (job.jobNo || "").match(/^[A-Za-z]+(\d{2})(\d{2})/);
   if (m) {
     const jobYear = 2000 + Number(m[1]);
     const jobMonth = Number(m[2]);

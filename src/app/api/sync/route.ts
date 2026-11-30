@@ -10,7 +10,7 @@ import {
   getSnapshots,
   ADVANCE_ROWS,
 } from "@/lib/data-store";
-import { fetchJobsFromPostgres, fetchTransportFromPostgres } from "@/lib/db";
+import { fetchAdvancesFromPostgres, fetchJobsFromPostgres, fetchTransportFromPostgres, getDbPool } from "@/lib/db";
 import { resolveScript } from "@/lib/upload-sync-helpers";
 
 const execFileAsync = promisify(execFile);
@@ -37,6 +37,11 @@ export async function POST() {
     // 2. Fetch directly from Postgres (works seamlessly on Vercel Node.js runtime)
     const pgJobs = await fetchJobsFromPostgres();
     const pgTransport = await fetchTransportFromPostgres();
+    const pgAdvances = await fetchAdvancesFromPostgres();
+
+    if (getDbPool() && (pgJobs === null || pgTransport === null)) {
+      throw new Error("Database unavailable");
+    }
 
     const jobs = pgJobs && pgJobs.length > 0 ? pgJobs : getJobs();
     const transport =
@@ -53,7 +58,7 @@ export async function POST() {
         quality: getQuality(),
         qualityAlerts: getQualityAlerts(),
         snapshots: getSnapshots(),
-        advances: ADVANCE_ROWS,
+        advances: pgAdvances && pgAdvances.length > 0 ? pgAdvances : ADVANCE_ROWS,
         timestamp: new Date().toISOString(),
       },
       {
@@ -67,24 +72,10 @@ export async function POST() {
     );
   } catch (error: any) {
     console.error("Live SharePoint sync failed:", error);
+    // ต้องตอบ status 500 เพื่อไม่ให้หน้าเว็บเข้าใจว่าซิงก์สำเร็จ
     return NextResponse.json(
-      {
-        ok: false,
-        error: error?.message || "Sync failed",
-        jobs: getJobs(),
-        transport: getTransport(),
-        quality: getQuality(),
-        advances: ADVANCE_ROWS,
-        timestamp: new Date().toISOString(),
-      },
-      {
-        headers: {
-          "Cache-Control":
-            "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0",
-          Pragma: "no-cache",
-          Expires: "0",
-        },
-      }
+      { ok: false, error: "Sync failed" },
+      { status: 500, headers: { "Cache-Control": "no-store" } }
     );
   }
 }

@@ -321,7 +321,7 @@ function checkJobDiff(
   const exBl = String(matchJob.mbl || matchJob.bl || matchJob.hbl || "").trim();
   if (incBl && incBl !== "—" && incBl !== exBl) {
     metaDiffs.push(`BL: ${exBl || "-"} ➔ ${incBl}`);
-  } else if (!incBl && exBl && (incoming.hasBlColumn || isCustChanged)) {
+  } else if (!incBl && exBl && incoming.hasBlColumn) {
     metaDiffs.push(`BL: ${exBl} ➔ (ล้างค่า B/L)`);
   }
   const incInv = String(incoming.invoiceNo || "").trim();

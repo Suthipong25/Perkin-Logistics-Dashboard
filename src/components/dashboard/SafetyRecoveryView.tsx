@@ -96,10 +96,10 @@ export default function SafetyRecoveryView({
             onClick={onSyncNow}
             disabled={isSyncing}
             className="h-8 px-3.5 rounded-[6px] bg-[#073766] hover:bg-[#0c2948] disabled:opacity-60 text-white font-medium text-xs flex items-center gap-1.5 shadow-sm transition-colors"
-            title="ซิงก์และสร้าง Snapshot สำรองข้อมูลชุดใหม่ทันที"
+            title="ดึงข้อมูลล่าสุด (ไม่ได้สร้าง Snapshot ใหม่)"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? "animate-spin" : ""}`} />
-            <span>{isSyncing ? "กำลังบันทึก..." : "สำรองข้อมูลเดี๋ยวนี้ (Backup Now)"}</span>
+            <span>{isSyncing ? "กำลังซิงก์..." : "ซิงก์ข้อมูลล่าสุด"}</span>
           </button>
         </div>
 
@@ -108,7 +108,7 @@ export default function SafetyRecoveryView({
           <div className="p-4 rounded-[8px] bg-[#eaf4fc] border border-[#073766]/20 flex items-start gap-3 mb-5">
             <ShieldCheck className="w-5 h-5 text-[#073766] shrink-0 mt-0.5" />
             <div className="text-[13px] text-[#073766] leading-relaxed">
-              <b>ระบบสำรองข้อมูลอัตโนมัติ (Automated Snapshot Archiving):</b> ทุกครั้งที่มีการซิงก์ข้อมูล ระบบจะเก็บสำเนา Snapshot ฉบับเต็มของไฟล์ Excel ในเซิร์ฟเวอร์แบบ Versioning ทันที หากเกิดเหตุการณ์ไฟล์ใน SharePoint ถูกลบ ชีทหาย หรือสูตรพัง สามารถคลิกปุ่ม <b>&quot;ดาวน์โหลด .xlsx เพื่อกู้คืน&quot;</b> ในตารางด้านล่าง เพื่อนำไฟล์ฉบับสมบูรณ์กลับไปกู้คืนได้ 100%
+              <b>หมายเหตุ:</b> ขณะนี้การซิงก์ข้อมูล<b>ไม่ได้สร้าง Snapshot ใหม่</b> ตารางด้านล่างแสดงเฉพาะไฟล์สำรองที่บันทึกไว้เดิม กรุณาตรวจวันที่ของไฟล์ก่อนนำไปกู้คืน
             </div>
           </div>
 

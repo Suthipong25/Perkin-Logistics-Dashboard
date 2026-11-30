@@ -43,7 +43,7 @@ def main():
     port = env_vars.get("PGPORT", "5432")
     user = env_vars.get("PGUSER", "postgres.vdygytdzouvqwypbgqmd")
     db = env_vars.get("PGDATABASE", "postgres")
-    password = env_vars.get("PGPASSWORD", "Perkin2Logistics")
+    password = env_vars.get("PGPASSWORD", "<DB_PASSWORD>")
 
     if db_url and "://" in db_url:
         import urllib.parse

@@ -26,10 +26,11 @@ export type { StagingRecord, StagingTransportRecord };
 interface StagingUploadViewProps {
   jobs: JobRecord[];
   transport?: TransportRecord[];
-  onApplyUpload: (newJobsList: JobRecord[], summaryText: string) => void;
+  onApplyUpload: (newJobsList: JobRecord[], summaryText: string, keepPage?: boolean) => void;
   onApplyTransportUpload?: (
     newTransportList: TransportRecord[],
-    summaryText: string
+    summaryText: string,
+    keepPage?: boolean
   ) => void;
   onSyncNow: () => void;
   showToast: (msg: string) => void;
@@ -78,6 +79,8 @@ export function StagingUploadView({
     null
   );
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  // กันการกดบันทึกซ้ำระหว่างรอ API
+  const savingRef = React.useRef(false);
 
   React.useEffect(() => {
     try {
@@ -254,20 +257,6 @@ export function StagingUploadView({
           data.transport.length > 0 &&
           onApplyTransportUpload
         ) {
-          onApplyTransportUpload(data.transport, msg);
-        }
-        showToast(msg);
-        handleClearAll();
-        return;
-      }
-
-      if (data.directApplied && Array.isArray(data.jobs)) {
-        setUploadProgress(4);
-        setIsProcessing(false);
-        const msg =
-          data.message || `อัปเดตข้อมูล Master สำเร็จ (${data.totalJobs} งาน)`;
-        onApplyUpload(data.jobs || jobs, msg);
-        if (Array.isArray(data.transport) && onApplyTransportUpload) {
           onApplyTransportUpload(data.transport, msg);
         }
         showToast(msg);
@@ -464,10 +453,10 @@ export function StagingUploadView({
           }
           const incBl = String(r.bl || r.mbl || r.hbl || "").trim();
           const exBl = String(existing?.mbl || existing?.bl || existing?.hbl || "").trim();
-          const hasBlCol = Boolean(r.hasBlColumn || !rowIsCustoms);
+          const hasBlCol = Boolean(r.hasBlColumn);
           if (existsInMaster && incBl && incBl !== "—" && incBl !== exBl) {
             metaDiffs.push(`BL: ${exBl || "-"} ➔ ${incBl}`);
-          } else if (existsInMaster && !incBl && exBl && (hasBlCol || isCustChanged)) {
+          } else if (existsInMaster && !incBl && exBl && hasBlCol) {
             metaDiffs.push(`BL: ${exBl} ➔ (ล้างค่า B/L)`);
           }
           const incInv = String(r.invoiceNo || "").trim();
@@ -573,7 +562,7 @@ export function StagingUploadView({
             bl: r.bl || undefined,
             mbl: r.mbl || undefined,
             hbl: r.hbl || undefined,
-            hasBlColumn: Boolean(r.hasBlColumn || !rowIsCustoms),
+            hasBlColumn: Boolean(r.hasBlColumn),
             commodity: r.commodity || undefined,
             carrier: r.carrier || undefined,
             vessel: r.vessel || r.feeder || undefined,
@@ -854,6 +843,8 @@ export function StagingUploadView({
       return;
     }
 
+    if (savingRef.current) return;
+    savingRef.current = true;
     try {
       const response = await fetch("/api/uploads", {
         method: "POST",
@@ -868,6 +859,8 @@ export function StagingUploadView({
       const msg = err instanceof Error ? err.message : String(err);
       showToast(`บันทึกข้อมูลไม่สำเร็จ: ${msg}`);
       return;
+    } finally {
+      savingRef.current = false;
     }
 
     const summaryParts: string[] = [];
@@ -879,7 +872,8 @@ export function StagingUploadView({
 
     const summaryText =
       summaryParts.join(" • ") || `บันทึกเรียบร้อย (${updatedJobsList.length} งาน)`;
-    onApplyUpload(updatedJobsList, summaryText);
+    // ถ้ายังมีเที่ยวรถรอตรวจ ให้อยู่หน้าเดิม ไม่ให้ preview หาย
+    onApplyUpload(updatedJobsList, summaryText, Boolean(stagingTransport));
     showToast(summaryText);
     setStagingData(null);
     if (!stagingTransport) {
@@ -898,6 +892,8 @@ export function StagingUploadView({
       return;
     }
 
+    if (savingRef.current) return;
+    savingRef.current = true;
     try {
       const resp = await fetch("/api/uploads", {
         method: "POST",
@@ -916,7 +912,7 @@ export function StagingUploadView({
         res.message ||
         `✨ นำเข้าเที่ยวรถสำเร็จ ${tripsToApply.length} เที่ยวรถ (บันทึกลงตารางเดินรถในประเทศแล้ว)`;
       if (onApplyTransportUpload && Array.isArray(res.transport)) {
-        onApplyTransportUpload(res.transport, summaryText);
+        onApplyTransportUpload(res.transport, summaryText, Boolean(stagingData));
       } else {
         showToast(summaryText);
         onSyncNow();
@@ -929,6 +925,8 @@ export function StagingUploadView({
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       showToast(`เกิดข้อผิดพลาดในการบันทึกเที่ยวรถ: ${msg}`);
+    } finally {
+      savingRef.current = false;
     }
   };
 

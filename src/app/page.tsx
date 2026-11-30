@@ -7,7 +7,7 @@ import {
   getSnapshots,
   ADVANCE_ROWS,
 } from "@/lib/data-store";
-import { fetchAdvancesFromPostgres, fetchJobsFromPostgres, fetchTransportFromPostgres } from "@/lib/db";
+import { fetchAdvancesFromPostgres, fetchJobsFromPostgres, fetchTransportFromPostgres, getDbPool } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
@@ -33,6 +33,9 @@ export default async function HomePage({
     fetchTransportFromPostgres(),
     fetchAdvancesFromPostgres(),
   ]);
+
+  // ตั้งค่าฐานข้อมูลไว้แต่ดึงไม่ได้ = หน้าเว็บกำลังแสดงข้อมูลสำรองจากไฟล์ ต้องแจ้งผู้ใช้
+  const dbUnavailable = Boolean(getDbPool()) && (pgJobs === null || pgTransport === null);
 
   const jobs = pgJobs && pgJobs.length > 0 ? pgJobs : getJobs();
   const transport = pgTransport && pgTransport.length > 0 ? pgTransport : getTransport();
@@ -65,6 +68,7 @@ export default async function HomePage({
       initialPage={initialPage}
       initialJobNo={searchParams?.job}
       initialEdit={searchParams?.edit === "1"}
+      dbUnavailable={dbUnavailable}
     />
   );
 }

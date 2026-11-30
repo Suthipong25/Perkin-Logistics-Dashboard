@@ -20,7 +20,7 @@
  * ============================================================================
  */
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
   JobRecord,
   TransportRecord,
@@ -111,6 +111,8 @@ interface DashboardClientProps {
   initialJobNo?: string;
   /** เปิดโหมดแก้ไขทันทีหรือไม่ */
   initialEdit?: boolean;
+  /** ดึงข้อมูลจากฐานข้อมูลไม่ได้ กำลังแสดงข้อมูลสำรอง */
+  dbUnavailable?: boolean;
 }
 
 export default function DashboardClient({
@@ -123,6 +125,7 @@ export default function DashboardClient({
   initialPage = "overview",
   initialJobNo,
   initialEdit = false,
+  dbUnavailable = false,
 }: DashboardClientProps) {
   /* ==========================================================================
    * 2. STATE MANAGEMENT (DATA STORES)
@@ -179,9 +182,9 @@ export default function DashboardClient({
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   // สถานะการซิงก์ข้อมูลแบบเรียลไทม์
-  const [lastSynced, setLastSynced] = useState<Date>(new Date());
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
-  const [mounted, setMounted] = useState<boolean>(false);
+  const [isStale, setIsStale] = useState<boolean>(dbUnavailable);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // ตัวกรองของหน้าเงินทดรองจ่าย (Advances)
   const [advQ, setAdvQ] = useState("");
@@ -189,10 +192,6 @@ export default function DashboardClient({
   const [advPage, setAdvPage] = useState(1);
   const [advSortDir, setAdvSortDir] = useState<"asc" | "desc">("desc");
   const advPageSize = 50;
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
 
   // ค้นหา Job Record ที่กำลังเลือกเปิดดูใน Drawer + ดัชนี O(1) สำหรับหน้า Advances
   const selectedJob = useMemo(
@@ -266,7 +265,8 @@ export default function DashboardClient({
    */
   function showToast(msg: string) {
     setToastMsg(msg);
-    setTimeout(() => setToastMsg(null), 4000);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToastMsg(null), 4000);
   }
 
   /* ==========================================================================
@@ -280,25 +280,26 @@ export default function DashboardClient({
         method: "POST",
         cache: "no-store",
       });
-      if (res.ok) {
+      if (!res.ok) throw new Error(`Sync failed (${res.status})`);
+      {
         const data = await res.json();
         if (Array.isArray(data.jobs)) setJobs(data.jobs);
         if (Array.isArray(data.transport)) setTransport(data.transport);
         if (Array.isArray(data.advances)) setAdvances(data.advances);
         if (data.qualityAlerts) setQualityAlerts(data.qualityAlerts);
         if (Array.isArray(data.snapshots)) setSnapshots(data.snapshots);
-        setLastSynced(new Date());
+        setIsStale(false);
         if (!silent) {
           showToast(
             `ซิงก์ข้อมูลสดจาก SharePoint สำเร็จ (${
-              data.totalJobs || data.jobs.length
+              data.totalJobs ?? data.jobs?.length ?? 0
             } งาน)`
           );
         }
       }
     } catch {
       if (!silent) {
-        showToast("ไม่สามารถเชื่อมต่อระบบซิงก์ข้อมูลได้ในขณะนี้");
+        showToast("ซิงก์ข้อมูลไม่สำเร็จ ข้อมูลบนหน้าจออาจไม่ใช่ข้อมูลล่าสุด");
       }
     } finally {
       setIsSyncing(false);
@@ -470,6 +471,11 @@ export default function DashboardClient({
          * PAGE BODY: RENDER DYNAMIC VIEW ACCORDING TO ACTIVE PAGE
          * ------------------------------------------------------------------ */}
         <main className="p-4 lg:p-8 max-w-[1600px] w-full mx-auto">
+          {isStale && (
+            <div role="alert" className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900">
+              เชื่อมต่อฐานข้อมูลไม่ได้ ข้อมูลที่แสดงเป็นข้อมูลสำรองซึ่งอาจเก่า กรุณางดแก้ไขหรืออัปโหลด แล้วกด “รีเฟรชข้อมูล” อีกครั้ง
+            </div>
+          )}
           <div key={page} className="animate-view-in space-y-6">
             {/* VIEW 1: EXECUTIVE OVERVIEW */}
             {page === "overview" && (
@@ -728,14 +734,14 @@ export default function DashboardClient({
             <StagingUploadView
               jobs={jobs}
               transport={transport}
-              onApplyUpload={(updatedJobs, summaryText) => {
+              onApplyUpload={(updatedJobs, summaryText, keepPage) => {
                 setJobs(updatedJobs);
-                setPage("overview");
+                if (!keepPage) setPage("overview");
                 showToast(summaryText);
               }}
-              onApplyTransportUpload={(updatedTransport, summaryText) => {
+              onApplyTransportUpload={(updatedTransport, summaryText, keepPage) => {
                 setTransport(updatedTransport);
-                setPage("transport");
+                if (!keepPage) setPage("transport");
                 showToast(summaryText);
               }}
               onSyncNow={() => handleSyncNow()}

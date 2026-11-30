@@ -152,26 +152,6 @@ export default function OverviewView({
 
     const services = matrixRows;
 
-    // รวบรวมแนวโน้มปริมาณงานรายเดือน
-    const monthMap = new Map<
-      string,
-      { month: string; total: number; completed: number }
-    >();
-    for (const job of jobs) {
-      const mKey = getJobMonth(job);
-      if (!mKey) continue;
-
-      if (!monthMap.has(mKey)) {
-        monthMap.set(mKey, { month: mKey, total: 0, completed: 0 });
-      }
-      const m = monthMap.get(mKey)!;
-      m.total += 1;
-      if (job.status === "Completed") m.completed += 1;
-    }
-    const months = Array.from(monthMap.values())
-      .filter((m) => m.month >= "2026-06" && m.month <= "2026-12")
-      .sort((a, b) => a.month.localeCompare(b.month));
-
     // คำนวณงานค้างเลยกำหนด
     const allOverdueJobs = jobs
       .map((j) => ({ ...j, _age: daysOpen(j) }))
@@ -223,7 +203,6 @@ export default function OverviewView({
       services,
       matrixRows,
       matrixTotals,
-      months,
       exceptions,
     };
   }, [jobs, transport, monthFilter]);
@@ -282,7 +261,10 @@ export default function OverviewView({
       };
     });
 
-  const activeTargetMonth = monthFilter === "all" ? "2026-11" : monthFilter;
+  // เลือก "ทุกเดือน" = แสดงรายวันของเดือนปัจจุบัน (เวลาไทย) ภายในช่วงข้อมูลปี 2026
+  const currentMonth = new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 7);
+  const activeTargetMonth =
+    monthFilter !== "all" ? monthFilter : currentMonth.startsWith("2026-") ? currentMonth : "2026-12";
 
   const buildDaily = (list: JobRecord[]) => {
     const [year, month] = activeTargetMonth.split("-").map(Number);

@@ -9,6 +9,8 @@ import {
   fmtMonth,
   serviceMeta,
   daysOpen,
+  isExportJob,
+  isValidIso,
   parseUpdateStatus,
 } from "@/lib/dashboard-helpers";
 
@@ -41,7 +43,13 @@ export function OverdueJobsTable({
               รายการงานที่ต้องเร่งติดตาม
             </h2>
             <span className="text-xs px-2.5 py-0.5 rounded-full font-mono font-bold bg-rose-50 text-rose-700 border border-rose-200">
-              {stats.exceptions.length} งาน
+              {(() => {
+                // ตารางแสดงสูงสุด 10 รายการ จึงบอกยอดรวมของชุดที่แสดงด้วย
+                const total = stats.isShowingAllFallback || stats.overdue === 0 ? stats.allOverdueCount : stats.overdue;
+                return total > stats.exceptions.length
+                  ? `แสดง ${stats.exceptions.length} จาก ${total} งาน`
+                  : `${stats.exceptions.length} งาน`;
+              })()}
             </span>
           </div>
           <p className="text-xs text-slate-500 mt-1">
@@ -105,12 +113,11 @@ export function OverdueJobsTable({
             ) : (
               stats.exceptions.map((j) => {
                 const sm = serviceMeta(j.service);
-                const isExport =
-                  j.service.includes("Export") ||
-                  j.jobNo.startsWith("SE") ||
-                  j.jobNo.startsWith("AE");
-                const displayDate = !isExport && j.eta ? j.eta : j.etd;
-                const dateLabel = !isExport && j.eta ? "ETA" : "ETD";
+                // ใช้ลำดับวันที่เดียวกับ daysOpen: ETA (ขาเข้า) -> ETD -> วันเปิดงาน
+                const useEta = !isExportJob(j) && isValidIso(j.eta);
+                const useEtd = !useEta && isValidIso(j.etd);
+                const displayDate = useEta ? j.eta : useEtd ? j.etd : j.jobDate;
+                const dateLabel = useEta ? "ETA" : useEtd ? "ETD" : "เปิดงาน";
                 const age = daysOpen(j);
 
                 return (

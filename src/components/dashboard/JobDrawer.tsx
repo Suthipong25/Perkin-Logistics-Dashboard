@@ -111,6 +111,8 @@ export default function JobDrawer({
     const cntrVal = String(fd.get("containerType") || "").trim();
     const effectiveBl = blVal || hblVal;
 
+    // ส่งเฉพาะฟิลด์ที่มีช่องกรอกในฟอร์มนี้ — ห้ามส่งวันที่/flag milestone ที่ฟอร์มไม่มี (จะล้างข้อมูลเดิม)
+    const clearDateVal = String(fd.get("clearDate") || "") || null;
     const patch: Partial<JobRecord> & { expectedVersion?: number } = {
       bl: effectiveBl,
       mbl: blVal,
@@ -119,18 +121,17 @@ export default function JobDrawer({
       containerType: cntrVal,
       etd: String(fd.get("etd") || "") || null,
       eta: String(fd.get("eta") || "") || null,
-      draftDate: String(fd.get("draftDate") || "") || null,
-      customsDate: String(fd.get("customsDate") || "") || null,
-      doDate: String(fd.get("doDate") || "") || null,
-      clearDate: String(fd.get("clearDate") || "") || null,
+      jobDate: String(fd.get("jobDate") || "") || null,
       updateStatus: formatUpdateStatus(String(fd.get("updateStatus") || "").trim(), statusColorDraft),
       remark: String(fd.get("remark") || "").trim(),
-      draftCustoms: Boolean(fd.get("draftDate")),
-      customsFiled: Boolean(fd.get("customsDate")),
-      doReleased: Boolean(fd.get("doDate")),
-      cleared: Boolean(fd.get("clearDate")),
       expectedVersion: selectedJob.version || 1,
     };
+
+    // เปลี่ยนสถานะ cleared เฉพาะเมื่อผู้ใช้แก้วันส่งมอบจริง (งานเดิมที่ cleared แต่ไม่มีวันที่ ต้องคงไว้)
+    if (clearDateVal !== (selectedJob.clearDate || null)) {
+      patch.clearDate = clearDateVal;
+      patch.cleared = Boolean(clearDateVal);
+    }
 
     setSaving(true);
     try {
@@ -174,7 +175,7 @@ export default function JobDrawer({
   async function handleSaveStatusText(overrideColor?: UpdateStatusColorKey) {
     if (!selectedJob) return;
     const chosenColor = overrideColor ?? statusColorDraft;
-    const currentText = statusTextDraft || parseUpdateStatus(selectedJob.updateStatus).text;
+    const currentText = statusTextDraft; // ค่าว่าง = ผู้ใช้ตั้งใจลบข้อความ
     const formattedStatus = formatUpdateStatus(currentText, chosenColor);
     setSavingStatusText(true);
     try {

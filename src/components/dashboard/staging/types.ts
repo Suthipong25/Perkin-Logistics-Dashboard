@@ -144,7 +144,8 @@ export function buildUpdatedJob(existing: JobRecord, stg: any): JobRecord {
   if (stg.bl && stg.bl !== "—") {
     updated.bl = stg.bl;
     updated.mbl = stg.mbl || stg.bl;
-  } else if (stg.fileType !== "customs" && !stg.bl && !stg.mbl && !stg.hbl) {
+  } else if (stg.fileType !== "customs" && stg.hasBlColumn && !stg.bl && !stg.mbl && !stg.hbl) {
+    // ล้าง B/L เฉพาะเมื่อไฟล์มีคอลัมน์ B/L จริงและเว้นว่าง
     updated.bl = "";
     updated.mbl = "";
     updated.hbl = "";

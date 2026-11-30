@@ -249,6 +249,12 @@ export async function updateJobInPostgres(
     declarationNo: "declaration_no",
     containerType: "container_type",
     consignee: "consignee",
+    jobDate: "job_date",
+    draftCustoms: "draft_customs",
+    advanceDoc: "advance_doc",
+    doReleased: "do_released",
+    customsFiled: "customs_filed",
+    cleared: "cleared",
   };
 
   const setClauses: string[] = [];
@@ -275,17 +281,16 @@ export async function updateJobInPostgres(
     const client = await poolInstance.connect();
     try {
       await client.query("BEGIN");
-      await client.query(
+      const result = await client.query(
         `UPDATE public.jobs SET ${setClauses.join(", ")} WHERE job_no = $${paramIdx}`,
         values
       );
+      if (!result.rowCount) {
+        await client.query("ROLLBACK");
+        return false;
+      }
 
-      const effectivePatch: Partial<JobRecord> = { ...patch };
-  if (effectivePatch.customer !== undefined && effectivePatch.consignee === undefined) {
-    effectivePatch.consignee = effectivePatch.customer;
-  }
-
-  for (const [key, val] of Object.entries(effectivePatch)) {
+      for (const [key, val] of Object.entries(effectivePatch)) {
         if (key in fieldMap && key !== "version") {
           await client.query(
             `INSERT INTO public.job_history (job_no, field_name, new_value, source_file, changed_at)
