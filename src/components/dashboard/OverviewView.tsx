@@ -160,7 +160,8 @@ export default function OverviewView({
         control,
         waiting,
         completed,
-        cancelled: list.filter((j) => j.status === "Cancelled").length,
+        // ใช้ classifyJob เหมือนสถานะอื่น เพื่อให้ Booking+Control+Waiting+Complete+Cancelled = Total
+        cancelled: list.filter((j) => classifyJob(j) === "Cancelled").length,
       };
     });
 
@@ -170,6 +171,7 @@ export default function OverviewView({
       control: matrixRows.reduce((acc, r) => acc + r.control, 0),
       waiting: matrixRows.reduce((acc, r) => acc + r.waiting, 0),
       completed: matrixRows.reduce((acc, r) => acc + r.completed, 0),
+      cancelled: matrixRows.reduce((acc, r) => acc + (r.cancelled || 0), 0),
     };
 
     const services = matrixRows;

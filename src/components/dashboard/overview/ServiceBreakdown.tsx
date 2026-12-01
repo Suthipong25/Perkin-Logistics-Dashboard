@@ -26,6 +26,7 @@ interface ServiceBreakdownProps {
       control: number;
       waiting: number;
       completed: number;
+      cancelled?: number;
     };
     matrixRows: MatrixRow[];
     services: MatrixRow[];
@@ -115,8 +116,11 @@ export function ServiceBreakdown({ monthFilter, stats }: ServiceBreakdownProps) 
                 <th scope="col" className="py-2.5 px-3 text-right font-bold text-[#c2410c]">
                   Job Waiting
                 </th>
-                <th scope="col" className="py-2.5 px-4 text-right font-bold text-[#0d7a5f]">
+                <th scope="col" className="py-2.5 px-3 text-right font-bold text-[#0d7a5f]">
                   Job Complete
+                </th>
+                <th scope="col" className="py-2.5 px-4 text-right font-bold text-[#64748b]">
+                  ยกเลิก
                 </th>
               </tr>
             </thead>
@@ -178,7 +182,7 @@ export function ServiceBreakdown({ monthFilter, stats }: ServiceBreakdownProps) 
                       {fmtNum(row.waiting)}
                     </span>
                   </td>
-                  <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                  <td className="py-2.5 px-3 text-right whitespace-nowrap">
                     <span
                       className={`inline-block min-w-[38px] text-center px-2 py-0.5 rounded-md font-bold text-[13px] font-mono tabular-nums ${
                         row.completed > 0
@@ -187,6 +191,17 @@ export function ServiceBreakdown({ monthFilter, stats }: ServiceBreakdownProps) 
                       }`}
                     >
                       {fmtNum(row.completed)}
+                    </span>
+                  </td>
+                  <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                    <span
+                      className={`inline-block min-w-[38px] text-center px-2 py-0.5 rounded-md font-bold text-[13px] font-mono tabular-nums ${
+                        (row.cancelled || 0) > 0
+                          ? "bg-slate-100 text-[#475569] border border-slate-200"
+                          : "text-[#94a3b8]"
+                      }`}
+                    >
+                      {fmtNum(row.cancelled || 0)}
                     </span>
                   </td>
                 </tr>
@@ -209,8 +224,11 @@ export function ServiceBreakdown({ monthFilter, stats }: ServiceBreakdownProps) 
                 <td className="py-3 px-3 text-right font-extrabold text-[14px] font-mono tabular-nums text-[#c2410c]">
                   {fmtNum(stats.matrixTotals.waiting)}
                 </td>
-                <td className="py-3 px-4 text-right font-extrabold text-[14px] font-mono tabular-nums text-[#0d7a5f]">
+                <td className="py-3 px-3 text-right font-extrabold text-[14px] font-mono tabular-nums text-[#0d7a5f]">
                   {fmtNum(stats.matrixTotals.completed)}
+                </td>
+                <td className="py-3 px-4 text-right font-extrabold text-[14px] font-mono tabular-nums text-[#64748b]">
+                  {fmtNum(stats.matrixTotals.cancelled || 0)}
                 </td>
               </tr>
             </tfoot>
@@ -232,6 +250,10 @@ export function ServiceBreakdown({ monthFilter, stats }: ServiceBreakdownProps) 
             <span className="flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-[#0d7a5f] inline-block" />
               Complete: จัดส่งสำเร็จ/ปิดงาน
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-[#94a3b8] inline-block" />
+              ยกเลิก: ยกเลิกงาน/ยกเลิกการใช้รถ
             </span>
           </div>
         </div>
@@ -291,6 +313,15 @@ export function ServiceBreakdown({ monthFilter, stats }: ServiceBreakdownProps) 
                           className="transition-[width] duration-500 ease-out"
                           title={`Job Complete: ${sv.completed} งาน`}
                         />
+                        {/* 5. ยกเลิก */}
+                        <div
+                          style={{
+                            width: `${pct(sv.cancelled || 0, sv.total)}%`,
+                            backgroundColor: "#94a3b8",
+                          }}
+                          className="transition-[width] duration-500 ease-out"
+                          title={`ยกเลิก: ${sv.cancelled || 0} งาน`}
+                        />
                       </div>
 
                       {/* Sub-labels เรียง: Booking -> Control -> Waiting -> Complete */}
@@ -323,6 +354,15 @@ export function ServiceBreakdown({ monthFilter, stats }: ServiceBreakdownProps) 
                           <span className="w-1.5 h-1.5 rounded-full bg-[#0d7a5f]" />
                           {fmtNum(sv.completed)} Complete
                         </span>
+                        {(sv.cancelled || 0) > 0 && (
+                          <span
+                            className="text-[#64748b] inline-flex items-center gap-1"
+                            title={`ยกเลิก: ${sv.cancelled} งาน`}
+                          >
+                            <span className="w-1.5 h-1.5 rounded-full bg-[#94a3b8]" />
+                            {fmtNum(sv.cancelled || 0)} ยกเลิก
+                          </span>
+                        )}
                       </div>
                     </div>
 
