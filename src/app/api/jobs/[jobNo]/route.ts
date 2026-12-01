@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import { getJobs, updateJobInMemory } from "@/lib/data-store";
-import { updateJobInPostgres, fetchJobByNoFromPostgres, getDbPool } from "@/lib/db";
+import {
+  updateJobInPostgres,
+  fetchJobByNoFromPostgres,
+  fetchJobRowsByNoFromPostgres,
+  getDbPool,
+} from "@/lib/db";
 
 const SHEET_COLUMN_MAP: Record<
   string,
@@ -117,13 +122,26 @@ export async function PATCH(
     return NextResponse.json({ ok: false, error: "รูปแบบข้อมูลไม่ถูกต้อง" }, { status: 400 });
   }
 
-  // 1. ตรวจสอบว่ามีหมายเลขงานอยู่ในระบบหรือไม่ (ค้นหา O(1) ด้วย job_no จากหน่วยความจำหรือ Supabase)
-  const currentJob =
-    (await fetchJobByNoFromPostgres(jobNo)) ||
-    getJobs().find((j) => j.jobNo === jobNo);
-  if (!currentJob) {
+  // 1. หาแถวที่จะแก้ — เลขงานซ้ำได้ จึงต้องระบุด้วย id
+  const pgRows = await fetchJobRowsByNoFromPostgres(jobNo);
+  const candidates =
+    pgRows && pgRows.length > 0 ? pgRows : getJobs().filter((j) => j.jobNo === jobNo);
+  if (candidates.length === 0) {
     return NextResponse.json({ error: "ไม่พบหมายเลขงานนี้" }, { status: 404 });
   }
+  const requestedId = body.id ? String(body.id) : "";
+  const currentJob = requestedId
+    ? candidates.find((j) => String(j.id) === requestedId)
+    : candidates.length === 1
+    ? candidates[0]
+    : undefined;
+  if (!currentJob) {
+    return NextResponse.json(
+      { ok: false, error: "ระบุงานที่จะแก้ไม่ได้ (เลขงานซ้ำหรือข้อมูลเปลี่ยนแล้ว) กรุณารีเฟรชหน้าแล้วลองใหม่" },
+      { status: 409 }
+    );
+  }
+  const rowId = currentJob.id ? String(currentJob.id) : undefined;
 
   // 2. ฟิลด์ที่แก้ได้ (ยังไม่มีระบบ auth จึงไม่เชื่อ role จาก client และไม่เปิดให้แก้ customer/consignee)
 
@@ -166,10 +184,11 @@ export async function PATCH(
 
   // 4. บันทึกลง PostgreSQL ก่อน — ถ้าบันทึกไม่ได้ต้องแจ้ง error ห้ามตอบว่าสำเร็จ
   const dbRequired = Boolean(process.env.VERCEL) || Boolean(getDbPool());
-  const dbSynced = await updateJobInPostgres(jobNo, {
-    ...sanitizedPatch,
-    version: nextVersion,
-  }).catch((err) => {
+  const dbSynced = await updateJobInPostgres(
+    jobNo,
+    { ...sanitizedPatch, version: nextVersion },
+    rowId
+  ).catch((err) => {
     console.error("[DB] update connection error:", err);
     return false;
   });
@@ -234,10 +253,11 @@ export async function PATCH(
   }
 
   // 6. อัปเดตข้อมูลในระบบเว็บ (local mirror)
-  const updated = updateJobInMemory(jobNo, {
-    ...sanitizedPatch,
-    version: nextVersion,
-  });
+  const updated = updateJobInMemory(
+    jobNo,
+    { ...sanitizedPatch, version: nextVersion },
+    rowId
+  );
 
   const finalJob = dbSynced
     ? {

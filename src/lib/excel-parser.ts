@@ -21,6 +21,7 @@
  */
 import * as XLSX from "xlsx";
 import { JobRecord } from "@/types/dashboard";
+import { AMBIGUOUS_NOTE, JobIndex, buildJobIndex, resolveJob } from "@/lib/job-match";
 
 const thaiDecoder = new TextDecoder("windows-874");
 
@@ -164,44 +165,6 @@ function excelDateToIso(val: unknown): string | null {
   }
 
   return valStr.length <= 10 && /^\d{4}-\d{2}-\d{2}$/.test(valStr) ? valStr : null;
-}
-
-interface MasterIndex {
-  byNo: Map<string, JobRecord>;
-  byJoin: Map<string, JobRecord>;
-  byBl: Map<string, JobRecord>;
-}
-
-/**
- * สร้างดัชนีค้นหางานเดิมที่มีอยู่ในระบบ (จาก PostgreSQL/JSON) เพื่อตรวจว่าแถวที่อัปโหลดมาเป็น:
- *  - งานใหม่ ("new") หรือ
- *  - งานเดิม ("update") ที่ต้องเทียบว่าวัน ETD/ETA/เวลา เปลี่ยนหรือไม่
- *
- * หมายเหตุสำคัญ:
- *  - จับคู่แบบตรงตัว (exact match) เฉพาะ jobNo, joinNo (ตัด "(SEA)"/"(AIR)" ท้ายคำออก), และ bl
- *  - ห้ามตัด "SH" ออกจาก SHSI/SHSE/SHAI เพราะ Shipping และ Oversea รันเลขคนละชุดกัน
- */
-function buildMasterIndex(jobs: JobRecord[]): MasterIndex {
-  const byNo = new Map<string, JobRecord>();
-  const byJoin = new Map<string, JobRecord>();
-  const byBl = new Map<string, JobRecord>();
-
-  for (const j of jobs) {
-    const jno = (j.jobNo || "").trim().toUpperCase();
-    if (jno) byNo.set(jno, j);
-
-    const jraw = (j.joinNo || "").trim().toUpperCase();
-    if (jraw) {
-      const jclean = jraw.replace(/\s*\((SEA|AIR)\)\s*$/i, "").trim();
-      if (jclean) byJoin.set(jclean, j);
-      byJoin.set(jraw, j);
-    }
-
-    const bl = (j.bl || j.hbl || "").trim().toUpperCase();
-    if (bl && bl.length >= 5) byBl.set(bl, j);
-  }
-
-  return { byNo, byJoin, byBl };
 }
 
 /**
@@ -383,7 +346,7 @@ export function stripModeSuffix(val: string): string {
  *  - แถวบน (row1): No., ETD, Carrier, Agent, Booking, Job No (SI/SE), HBL, Liner Booking, Local Customer, POL, Commodity
  *  - แถวล่าง (row2): ETA, Job Date, MBL, Oversea Customer, Feeder/Vessel, POD, CS Name
  */
-function parseFwdSea2Row(rawRows: string[][], idx: MasterIndex) {
+function parseFwdSea2Row(rawRows: string[][], idx: JobIndex) {
   const rows: Record<string, unknown>[] = [];
   let r = 3;
   while (r < rawRows.length) {
@@ -418,11 +381,12 @@ function parseFwdSea2Row(rawRows: string[][], idx: MasterIndex) {
       const etaIso = excelDateToIso(etaRaw);
       const jobDateIso = excelDateToIso(jobDateRaw) || etdIso || etaIso;
 
-      const match =
-        idx.byJoin.get(jobClean) ||
-        idx.byNo.get(jobClean) ||
-        (hbl ? idx.byBl.get(hbl.toUpperCase()) : undefined);
-      const actionType = match ? "update" : "new";
+      const { job: match, ambiguous } = resolveJob(
+        [idx.byJoin.get(jobClean), idx.byNo.get(jobClean)],
+        { hbl, mbl, customer },
+        hbl ? idx.byBl.get(hbl.toUpperCase()) : undefined
+      );
+      const actionType = match || ambiguous ? "update" : "new";
       const { isChanged, isDateChanged, isCustomsChanged, isStatusChanged, diffStr, exEtd, exEta, note } = checkJobDiff(
         {
           etdIso,
@@ -465,6 +429,8 @@ function parseFwdSea2Row(rawRows: string[][], idx: MasterIndex) {
         pod,
         loadingDate,
         actionType,
+        targetId: match?.id,
+        isAmbiguous: ambiguous,
         isChanged,
         isDateChanged,
         isCustomsChanged,
@@ -488,7 +454,7 @@ function parseFwdSea2Row(rawRows: string[][], idx: MasterIndex) {
  *  - แถวบน (row1): No., Job No (AI/AE), Shipper, Agent, HAWB, Flight, POD, Gross Weight, CS Name
  *  - แถวล่าง (row2): Job Date, Consignee, MAWB, Flight Time, ETA
  */
-function parseFwdAir2Row(rawRows: string[][], idx: MasterIndex) {
+function parseFwdAir2Row(rawRows: string[][], idx: JobIndex) {
   const rows: Record<string, unknown>[] = [];
   let r = 2;
   while (r < rawRows.length) {
@@ -523,11 +489,12 @@ function parseFwdAir2Row(rawRows: string[][], idx: MasterIndex) {
         if (!isNaN(parsed)) gwVal = parsed;
       }
 
-      const match =
-        idx.byJoin.get(jobClean) ||
-        idx.byNo.get(jobClean) ||
-        (hawb ? idx.byBl.get(hawb.toUpperCase()) : undefined);
-      const actionType = match ? "update" : "new";
+      const { job: match, ambiguous } = resolveJob(
+        [idx.byJoin.get(jobClean), idx.byNo.get(jobClean)],
+        { hbl: hawb, mbl: mawb, customer },
+        hawb ? idx.byBl.get(hawb.toUpperCase()) : undefined
+      );
+      const actionType = match || ambiguous ? "update" : "new";
       const isAirExp = /^(SH)?AE/i.test(jobClean);
       const airEtdIso = isAirExp ? jobDateIso : null;
       const { isChanged, isDateChanged, isCustomsChanged, isStatusChanged, diffStr, exEtd, exEta, exTime, note } = checkJobDiff(
@@ -570,6 +537,8 @@ function parseFwdAir2Row(rawRows: string[][], idx: MasterIndex) {
         flightTime: flightTime && flightTime !== "00:00" ? flightTime : null,
         pod,
         actionType,
+        targetId: match?.id,
+        isAmbiguous: ambiguous,
         isChanged,
         isDateChanged,
         isCustomsChanged,
@@ -678,7 +647,7 @@ function parseTransportRows(rawRows: string[][]) {
 function parseSheetRows(
   sheetName: string,
   rawRows: string[][],
-  idx: MasterIndex
+  idx: JobIndex
 ): {
   rows: Record<string, unknown>[];
   isCustoms: boolean;
@@ -891,12 +860,17 @@ function parseSheetRows(
     const rawHbl = cleanText(val(idxHbl));
     const blKey = stripModeSuffix(rawMbl || rawHbl);
 
-    const match =
-      idx.byNo.get(effectiveKey) ||
-      idx.byJoin.get(effectiveKey) ||
-      (joinNo ? idx.byNo.get(joinNo) || idx.byJoin.get(joinNo) : undefined) ||
-      (blKey && blKey.length >= 6 ? idx.byBl.get(blKey) : undefined);
-    const actionType = match ? "update" : "new";
+    const { job: match, ambiguous } = resolveJob(
+      [
+        idx.byNo.get(effectiveKey),
+        idx.byJoin.get(effectiveKey),
+        joinNo ? idx.byNo.get(joinNo) : undefined,
+        joinNo ? idx.byJoin.get(joinNo) : undefined,
+      ],
+      { mbl: rawMbl, hbl: rawHbl, invoiceNo: invNo, customer },
+      blKey && blKey.length >= 6 ? idx.byBl.get(blKey) : undefined
+    );
+    const actionType = match || ambiguous ? "update" : "new";
     const { isChanged, isDateChanged, isCustomsChanged, isStatusChanged, diffStr, exEtd, exEta, note } = checkJobDiff(
       {
         etdIso,
@@ -956,7 +930,9 @@ function parseSheetRows(
       oldEta: exEta,
       validationStatus:
         declarationNo || etdIso || etaIso || effectiveKey ? "valid" : "warning",
-      validationNote: match ? note : "✨ งานใหม่",
+      validationNote: ambiguous ? AMBIGUOUS_NOTE : match ? note : "✨ งานใหม่",
+      targetId: match?.id,
+      isAmbiguous: ambiguous,
     });
   }
 
@@ -1081,7 +1057,7 @@ export function parseUploadedExcelBuffer(
   existingJobs: JobRecord[]
 ): ParsedUploadResult {
   const lower = fileName.toLowerCase();
-  const idx = buildMasterIndex(existingJobs);
+  const idx = buildJobIndex(existingJobs);
 
   const allRows: Record<string, unknown>[] = [];
   const allTransportTrips: Record<string, unknown>[] = [];

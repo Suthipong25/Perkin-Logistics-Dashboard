@@ -1,5 +1,5 @@
-import { JobRecord } from "@/types/dashboard";
 import { StagingRecord, customsRank } from "./types";
+import { AMBIGUOUS_NOTE, JobIndex, resolveByKeys } from "@/lib/job-match";
 
 /**
  * อ่านและแยกโครงสร้างข้อมูล CSV จากไฟล์แนบฝั่ง Client
@@ -7,7 +7,7 @@ import { StagingRecord, customsRank } from "./types";
 export function parseCSVText(
   csvContent: string,
   fileName: string,
-  existingJobMap: Map<string, JobRecord>
+  jobIndex: JobIndex
 ): StagingRecord[] {
   const lines = csvContent
     .split(/\r?\n/)
@@ -135,8 +135,13 @@ export function parseCSVText(
     else if (rawStatus.includes("0209") || o209) cStatus = "0209";
     else if (rawStatus.includes("0109") || o109) cStatus = "0109";
 
-    const existing = existingJobMap.get(effectiveKey);
-    const existsInMaster = Boolean(existing);
+    const { job: existing, ambiguous } = resolveByKeys(jobIndex, effectiveKey, rawJoin, {
+      mbl: rawMbl,
+      hbl: rawHbl,
+      invoiceNo,
+      customer,
+    });
+    const existsInMaster = Boolean(existing) || ambiguous;
     const actionType: "update" | "new" = existsInMaster ? "update" : "new";
 
     const gwVal = idxGW !== -1 && cols[idxGW] ? parseFloat(cols[idxGW]) : null;
@@ -171,7 +176,7 @@ export function parseCSVText(
     const diffs: string[] = [];
     if (incEtd && incEtd !== exEtd) diffs.push(`ETD: ${exEtd || "-"} ➔ ${incEtd}`);
     if (incEta && incEta !== exEta) diffs.push(`ETA: ${exEta || "-"} ➔ ${incEta}`);
-    const isDateChanged = existsInMaster && diffs.length > 0;
+    const isDateChanged = Boolean(existing) && diffs.length > 0;
     const dateChangeDiff = diffs.join(" • ");
 
     const customsDiffs: string[] = [];
@@ -201,7 +206,7 @@ export function parseCSVText(
         `สถานะใบขน: ${existing.customsStatus || "-"} ➔ ${cStatus}`
       );
     }
-    if (existsInMaster) {
+    if (existing) {
       const exCust = (existing?.customer || "").trim();
       const isCustChanged = Boolean(customer && customer !== "—" && customer !== exCust);
       if (isCustChanged) customsDiffs.push(`ลูกค้า: ${exCust || "-"} ➔ ${customer}`);
@@ -219,7 +224,7 @@ export function parseCSVText(
       const exCs = (existing?.csName || "").trim();
       if (csVal && csVal !== exCs) customsDiffs.push(`CS: ${exCs || "-"} ➔ ${csVal}`);
     }
-    const isCustomsChanged = existsInMaster && customsDiffs.length > 0;
+    const isCustomsChanged = Boolean(existing) && customsDiffs.length > 0;
     const customsChangeDiff = customsDiffs.join(" • ");
 
     let note = !effectiveKey ? "ไม่ระบุ Job No" : undefined;
@@ -247,8 +252,15 @@ export function parseCSVText(
       }
     }
 
+    if (ambiguous) {
+      vStatus = "warning";
+      note = AMBIGUOUS_NOTE;
+    }
+
     parsed.push({
       id: `csv-${effectiveKey}-${i}`,
+      targetId: existing?.id,
+      isAmbiguous: ambiguous,
       actionType,
       jobNo: effectiveKey,
       joinNo: rawJoin && rawJoin !== effectiveKey ? rawJoin : undefined,

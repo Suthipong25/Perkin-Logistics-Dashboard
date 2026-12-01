@@ -31,6 +31,14 @@ export function resolveBackupDir(): string {
 export function mergeStagingJobRows(prev: any, incoming: any) {
   const merged = { ...prev };
 
+  // สองแถวชี้คนละงาน หรือแถวใดระบุไม่ได้ = ห้ามอัปเดต
+  merged.isAmbiguous = Boolean(
+    prev.isAmbiguous ||
+      incoming.isAmbiguous ||
+      (prev.targetId && incoming.targetId && prev.targetId !== incoming.targetId)
+  );
+  merged.targetId = prev.targetId || incoming.targetId;
+
   // 1. เลขที่ใบขน: คงเลขที่ใบขนที่ถูกต้องเสมอ (ไม่ทับด้วยค่าว่างหรือคำว่า NORMAL)
   const isInvalidDecl = (d?: string | null) =>
     !d ||
@@ -143,7 +151,7 @@ export function mergeStagingJobRows(prev: any, incoming: any) {
       .forEach((d: string) => diffSet.add(d.trim()));
   merged.dateChangeDiff = Array.from(diffSet).filter(Boolean).join(" • ");
 
-  if (merged.actionType === "update" && merged.dateChangeDiff) {
+  if (merged.actionType === "update" && merged.dateChangeDiff && !merged.isAmbiguous) {
     merged.validationNote = `🔄 อัปเดตข้อมูล: ${merged.dateChangeDiff} (อัปเดตทับงานเดิม ไม่เพิ่มแถว)`;
   }
 

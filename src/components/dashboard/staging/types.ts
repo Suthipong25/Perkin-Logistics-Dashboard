@@ -5,6 +5,10 @@ export interface StagingRecord {
   actionType: "update" | "new";
   jobNo: string;
   joinNo?: string;
+  /** id ของแถวงานเดิมที่จะอัปเดต */
+  targetId?: string;
+  /** เลขงานซ้ำและระบุแถวไม่ได้ ห้ามอัปเดต */
+  isAmbiguous?: boolean;
   fileType: "customs" | "fwd";
   customer: string;
   declarationNo?: string;
@@ -297,6 +301,11 @@ export function buildNewJob(stg: any, currentTotalJobs: number): JobRecord {
     customsStatus: stg.customsStatus || (isDone ? "0409" : null),
     csName: stg.csName || "",
     containerType: stg.containerType || undefined,
+    vessel: stg.vessel || undefined,
+    feeder: stg.feeder || undefined,
+    carrier: stg.carrier || undefined,
+    flightNo: stg.flightNo || stg.flight || undefined,
+    flightTime: stg.flightTime || undefined,
     grossWeight: stg.grossWeight ?? undefined,
     cbm: stg.cbm ?? undefined,
     commodity: stg.commodity || undefined,
@@ -306,6 +315,7 @@ export function buildNewJob(stg: any, currentTotalJobs: number): JobRecord {
 
 /** ตรวจสอบว่างานนี้อนุญาตให้เลือกนำเข้า/อัปเดตได้หรือไม่ */
 export const isSelectable = (r: StagingRecord): boolean => {
+  if (r.isAmbiguous) return false;
   // 1. Genuine new jobs (>= Nov 2026, complete info)
   if (
     r.isGenuineNew &&

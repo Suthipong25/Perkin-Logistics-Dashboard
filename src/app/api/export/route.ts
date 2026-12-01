@@ -1,50 +1,28 @@
 import { NextResponse } from "next/server";
-import fs from "fs/promises";
-import path from "path";
+import { DatabaseUnavailableError, bangkokStamp, buildWorkbook, loadExportData } from "@/lib/export-workbook";
 
 export const dynamic = "force-dynamic";
 
+/** ส่งออกข้อมูลปัจจุบันของระบบเป็นไฟล์ Excel (สร้างใหม่ทุกครั้ง) */
 export async function GET() {
   try {
-    const candidates = [
-      path.resolve(process.cwd(), "public/exports/Perkin_Logistics_Master_Export.xlsx"),
-      path.resolve(process.cwd(), "data/2026 Booking Report.xlsx"),
-      path.resolve(process.cwd(), "../2026 Booking Report.xlsx"),
-      "C:/Users/User/Desktop/n8n/2026 Booking Report.xlsx",
-    ];
+    const data = await loadExportData();
+    const stamp = bangkokStamp();
+    const buffer = buildWorkbook(data, stamp);
 
-    let foundPath: string | null = null;
-    for (const cand of candidates) {
-      try {
-        await fs.access(cand);
-        foundPath = cand;
-        break;
-      } catch {}
-    }
-
-    if (!foundPath) {
-      return NextResponse.json(
-        { ok: false, error: "ไม่พบไฟล์ 2026 Booking Report.xlsx สำหรับส่งออก" },
-        { status: 404 }
-      );
-    }
-
-    const buffer = await fs.readFile(foundPath);
-
-    return new NextResponse(buffer, {
+    return new NextResponse(new Uint8Array(buffer), {
       headers: {
-        "Content-Type":
-          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        "Content-Disposition":
-          'attachment; filename="2026_Booking_Report_Latest.xlsx"',
+        "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "Content-Disposition": `attachment; filename="Perkin_Web_Data_${stamp}.xlsx"`,
         "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
       },
     });
   } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : String(err);
+    console.error("[EXPORT] failed:", err);
+    const unavailable = err instanceof DatabaseUnavailableError;
     return NextResponse.json(
-      { ok: false, error: msg || "เกิดข้อผิดพลาดในการส่งออกไฟล์" },
-      { status: 500 }
+      { ok: false, error: unavailable ? (err as Error).message : "เกิดข้อผิดพลาดในการส่งออกไฟล์" },
+      { status: unavailable ? 503 : 500 }
     );
   }
 }

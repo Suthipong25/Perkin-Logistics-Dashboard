@@ -23,7 +23,7 @@ interface OverdueJobsTableProps {
     allOverdueCount: number;
     overdue: number;
   };
-  onSelectJobNo: (jobNo: string) => void;
+  onSelectJobNo: (jobNo: string, id?: string) => void;
   onNavigateJobs: (overdueOnly?: boolean) => void;
 }
 
@@ -122,15 +122,15 @@ export function OverdueJobsTable({
 
                 return (
                   <tr
-                    key={j.jobNo}
+                    key={j.id || j.jobNo}
                     tabIndex={0}
                     role="button"
                     aria-label={`เปิดดูรายละเอียดงาน ${j.jobNo}`}
-                    onClick={() => onSelectJobNo(j.jobNo)}
+                    onClick={() => onSelectJobNo(j.jobNo, j.id)}
                     onKeyDown={(e) => {
                       if (e.key === "Enter" || e.key === " ") {
                         e.preventDefault();
-                        onSelectJobNo(j.jobNo);
+                        onSelectJobNo(j.jobNo, j.id);
                       }
                     }}
                     className="hover:bg-[#f8fafc] transition-colors cursor-pointer group"

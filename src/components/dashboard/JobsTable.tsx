@@ -82,7 +82,7 @@ export interface JobsTableProps {
   /** ฟังก์ชันเปลี่ยนตัวกรองเดือน */
   setMonthFilter: (m: string) => void;
   /** ฟังก์ชันเมื่อคลิกเลือกงานเพื่อเปิด Drawer */
-  onSelectJobNo: (jobNo: string) => void;
+  onSelectJobNo: (jobNo: string, id?: string) => void;
   /** ตัวเลือกเปิดการกรองเฉพาะงานเกินกำหนดตั้งแต่เริ่มต้น */
   initialOverdueOnly?: boolean;
   /** ตัวกรองขั้นตอนศุลกากรเริ่มต้น ("all" | "0109" | "0209" | "0309" | "0409") */
@@ -1071,15 +1071,15 @@ export default function JobsTable({
 
                 return (
                   <tr
-                    key={`${j.service}-${j.jobNo}-${j.sourceRow}`}
+                    key={j.id || `${j.service}-${j.jobNo}-${j.sourceRow}`}
                     tabIndex={0}
                     role="button"
                     aria-label={`เปิดรายละเอียดงาน ${j.jobNo}`}
-                    onClick={() => onSelectJobNo(j.jobNo)}
+                    onClick={() => onSelectJobNo(j.jobNo, j.id)}
                     onKeyDown={(e) => {
                       if (e.key === "Enter" || e.key === " ") {
                         e.preventDefault();
-                        onSelectJobNo(j.jobNo);
+                        onSelectJobNo(j.jobNo, j.id);
                       }
                     }}
                     className={`cursor-pointer transition-[background-color] duration-150 focus-visible:outline-none focus-visible:bg-slate-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#073766] ${

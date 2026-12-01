@@ -105,10 +105,56 @@ const JOB_SELECT_SQL = `
   FROM public.jobs
 `;
 
-function mapPostgresJobRow(row: any): JobRecord {
+/** คอลัมน์ที่เพิ่มด้วย sql/migrations/2026-11-30_jobs_shipping_fields.sql — ฐานที่ยังไม่รันจะข้าม */
+const SHIPPING_COLS: Array<[column: string, field: keyof JobRecord]> = [
+  ["vessel", "vessel"],
+  ["feeder", "feeder"],
+  ["carrier", "carrier"],
+  ["flight_no", "flightNo"],
+  ["flight_time", "flightTime"],
+  ["customs_status", "customsStatus"],
+];
+
+const CUSTOMS_CODES = ["0109", "0209", "0309", "0409"];
+const shippingColsCache = new WeakMap<Pool, { value: boolean; checkedAt: number }>();
+
+async function hasShippingColumns(p: Pool): Promise<boolean> {
+  const cached = shippingColsCache.get(p);
+  // พบแล้วจำถาวร ยังไม่พบให้ตรวจใหม่ทุก 1 นาที
+  if (cached && (cached.value || Date.now() - cached.checkedAt < 60_000)) return cached.value;
+  try {
+    const res = await p.query(
+      `SELECT column_name FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'jobs' AND column_name = ANY($1)`,
+      [SHIPPING_COLS.map(([c]) => c)]
+    );
+    const value = res.rows.length === SHIPPING_COLS.length;
+    shippingColsCache.set(p, { value, checkedAt: Date.now() });
+    return value;
+  } catch {
+    return false;
+  }
+}
+
+async function jobSelectSql(p: Pool): Promise<string> {
+  if (!(await hasShippingColumns(p))) return JOB_SELECT_SQL;
+  const extra = SHIPPING_COLS.map(([column, field]) =>
+    // customs_status ใช้ชื่ออื่นก่อน เพื่อรวมกับค่าที่อนุมานใน mapPostgresJobRow
+    `${column} AS "${field === "customsStatus" ? "storedCustomsStatus" : field}"`
+  ).join(",\n    ");
+  return JOB_SELECT_SQL.replace("FROM public.jobs", `, ${extra}\n  FROM public.jobs`);
+}
+
+function mapPostgresJobRow(raw: any): JobRecord {
+  const { storedCustomsStatus, ...row } = raw;
+  for (const [, field] of SHIPPING_COLS) {
+    if (row[field] === null || row[field] === "") delete row[field];
+  }
   return {
     ...row,
-    customsStatus: ["0109", "0209", "0309", "0409"].includes(String(row.updateStatus || ""))
+    customsStatus: CUSTOMS_CODES.includes(String(storedCustomsStatus || ""))
+      ? String(storedCustomsStatus)
+      : ["0109", "0209", "0309", "0409"].includes(String(row.updateStatus || ""))
       ? String(row.updateStatus)
       : row.cleared || row.status === "Completed"
       ? "0409"
@@ -125,7 +171,7 @@ export async function fetchJobsFromPostgres(): Promise<JobRecord[] | null> {
   const p = getDbPool();
   if (!p) return null;
   try {
-    const res = await p.query(`${JOB_SELECT_SQL} ORDER BY id ASC;`);
+    const res = await p.query(`${await jobSelectSql(p)} ORDER BY id ASC;`);
     return res.rows.map(mapPostgresJobRow);
   } catch (err) {
     console.warn("[DB] Failed to fetch jobs from PostgreSQL:", err);
@@ -137,10 +183,23 @@ export async function fetchJobByNoFromPostgres(jobNo: string): Promise<JobRecord
   const p = getDbPool();
   if (!p) return null;
   try {
-    const res = await p.query(`${JOB_SELECT_SQL} WHERE job_no = $1 LIMIT 1;`, [jobNo]);
+    const res = await p.query(`${await jobSelectSql(p)} WHERE job_no = $1 LIMIT 1;`, [jobNo]);
     return res.rows[0] ? mapPostgresJobRow(res.rows[0]) : null;
   } catch (err) {
     console.warn("[DB] Failed to fetch single job from PostgreSQL:", err);
+    return null;
+  }
+}
+
+/** ทุกแถวที่ใช้เลขงานเดียวกัน (job_no ไม่ unique) — null = อ่านฐานข้อมูลไม่ได้ */
+export async function fetchJobRowsByNoFromPostgres(jobNo: string): Promise<JobRecord[] | null> {
+  const p = getDbPool();
+  if (!p) return null;
+  try {
+    const res = await p.query(`${await jobSelectSql(p)} WHERE job_no = $1 ORDER BY id ASC;`, [jobNo]);
+    return res.rows.map(mapPostgresJobRow);
+  } catch (err) {
+    console.warn("[DB] Failed to fetch job rows from PostgreSQL:", err);
     return null;
   }
 }
@@ -222,7 +281,8 @@ export async function fetchAdvancesFromPostgres(): Promise<AdvanceRecord[] | nul
 
 export async function updateJobInPostgres(
   jobNo: string,
-  patch: Partial<JobRecord>
+  patch: Partial<JobRecord>,
+  rowId?: string
 ): Promise<boolean> {
   const p = getDbPool();
   if (!p) return false;
@@ -276,16 +336,23 @@ export async function updateJobInPostgres(
   if (setClauses.length === 0) return false;
   setClauses.push("updated_at = CURRENT_TIMESTAMP");
   values.push(jobNo);
+  // ระบุแถวด้วย id เพราะ job_no ซ้ำได้
+  let whereClause = `job_no = $${paramIdx}`;
+  if (rowId) {
+    values.push(rowId);
+    whereClause += ` AND id = $${paramIdx + 1}`;
+  }
 
   const applyUpdate = async (poolInstance: Pool) => {
     const client = await poolInstance.connect();
     try {
       await client.query("BEGIN");
       const result = await client.query(
-        `UPDATE public.jobs SET ${setClauses.join(", ")} WHERE job_no = $${paramIdx}`,
+        `UPDATE public.jobs SET ${setClauses.join(", ")} WHERE ${whereClause}`,
         values
       );
-      if (!result.rowCount) {
+      // ต้องแก้แถวเดียวเท่านั้น
+      if (result.rowCount !== 1) {
         await client.query("ROLLBACK");
         return false;
       }
@@ -341,6 +408,10 @@ async function executeJobsUpsertOnPool(poolInstance: Pool, jobs: JobRecord[], ch
     dedupedMap.set(rowId, { ...j, id: rowId });
   });
   const uniqueJobs = Array.from(dedupedMap.values());
+
+  const withShipping = await hasShippingColumns(poolInstance);
+  const shipping = withShipping ? SHIPPING_COLS : [];
+  const columns = [...JOB_COLS, ...shipping.map(([c]) => c)];
 
   const client: PoolClient = await poolInstance.connect();
   let totalProcessed = 0;
@@ -402,7 +473,8 @@ async function executeJobsUpsertOnPool(poolInstance: Pool, jobs: JobRecord[], ch
           sanitizeNum(j.cbm),
           j.commodity || "",
           j.csName || "",
-          j.dataSource || "upload"
+          j.dataSource || "upload",
+          ...shipping.map(([, field]) => String(j[field] ?? ""))
         ];
 
         for (const val of rowVals) {
@@ -412,13 +484,18 @@ async function executeJobsUpsertOnPool(poolInstance: Pool, jobs: JobRecord[], ch
         valueRows.push(`(${rowPlaceholders.join(", ")})`);
       }
 
-      const updateSet = JOB_COLS
+      const updateSet = columns
         .filter((c) => c !== "id")
-        .map((c) => `${c} = EXCLUDED.${c}`)
+        .map((c) =>
+          shipping.some(([s]) => s === c)
+            ? // ค่าว่างจากต้นทางต้องไม่ล้างข้อมูลเดิม
+              `${c} = COALESCE(NULLIF(EXCLUDED.${c}, ''), public.jobs.${c})`
+            : `${c} = EXCLUDED.${c}`
+        )
         .join(", ") + ", updated_at = CURRENT_TIMESTAMP";
 
       const query = `
-        INSERT INTO public.jobs (${JOB_COLS.join(", ")})
+        INSERT INTO public.jobs (${columns.join(", ")})
         VALUES ${valueRows.join(",\n")}
         ON CONFLICT (id) DO UPDATE SET
           ${updateSet};
@@ -521,9 +598,14 @@ async function executeTransportUpsertOnPool(poolInstance: Pool, trips: any[], ch
 
       if (valueRows.length === 0) continue;
 
+      // ค่าว่างจากไฟล์ต้องไม่ล้างข้อมูลเดิม (เช่น ทะเบียนรถ) และเที่ยวที่ยกเลิกไว้ไม่ถูกเปลี่ยนสถานะ
       const updateSet = TRANSPORT_COLS
         .filter((c) => c !== "trip_no")
-        .map((c) => `${c} = EXCLUDED.${c}`)
+        .map((c) =>
+          c === "status"
+            ? `status = CASE WHEN public.transport_trips.status = 'ยกเลิก' THEN public.transport_trips.status ELSE COALESCE(NULLIF(EXCLUDED.status, ''), public.transport_trips.status) END`
+            : `${c} = COALESCE(NULLIF(EXCLUDED.${c}, ''), public.transport_trips.${c})`
+        )
         .join(", ") + ", updated_at = CURRENT_TIMESTAMP";
 
       const query = `

@@ -20,6 +20,7 @@ import {
   StagingJobsTable,
   StagingTransportTable,
 } from "./staging";
+import { AMBIGUOUS_NOTE, buildJobIndex, resolveByKeys } from "@/lib/job-match";
 
 export type { StagingRecord, StagingTransportRecord };
 
@@ -89,32 +90,17 @@ export function StagingUploadView({
     } catch {}
   }, []);
 
-  // Helper map: Exact Job No & Join No index
-  const existingJobMap = useMemo(() => {
-    const map = new Map<string, JobRecord>();
-    for (const j of jobs) {
-      if (j.jobNo) {
-        map.set(j.jobNo.trim().toUpperCase(), j);
-      }
-      if (j.joinNo) {
-        const jjoin = j.joinNo
-          .trim()
-          .toUpperCase()
-          .replace(/\s*\((SEA|AIR)\)\s*$/i, "")
-          .trim();
-        if (jjoin && !map.has(jjoin)) {
-          map.set(jjoin, j);
-        }
-      }
-    }
-    return map;
-  }, [jobs]);
+  // ดัชนีงานเดิม (เลขงานซ้ำได้)
+  const jobIndex = useMemo(() => buildJobIndex(jobs), [jobs]);
+  const jobsById = useMemo(() => new Map(jobs.map((j) => [String(j.id), j] as const)), [jobs]);
 
   // Selection handlers
   const toggleSelectRow = (id: string) => {
     const target = stagingData?.find((r) => r.id === id);
     if (target && !isSelectable(target)) {
-      if (
+      if (target.isAmbiguous) {
+        showToast(AMBIGUOUS_NOTE);
+      } else if (
         target.actionType === "update" &&
         !target.isDateChanged &&
         !target.isCustomsChanged &&
@@ -312,8 +298,15 @@ export function StagingUploadView({
           const effectiveKey = (r.jobNo || r.joinNo || "")
             .replace(/\s*\((SEA|AIR)\)\s*$/i, "")
             .toUpperCase();
-          const existing = existingJobMap.get(effectiveKey);
-          const existsInMaster = Boolean(existing);
+          const fromServer = r.targetId ? jobsById.get(String(r.targetId)) : undefined;
+          const matched = fromServer
+            ? { job: fromServer, ambiguous: false }
+            : r.isAmbiguous
+            ? { job: undefined, ambiguous: true }
+            : resolveByKeys(jobIndex, effectiveKey, r.joinNo, r);
+          const existing = matched.job;
+          const isAmbiguous = matched.ambiguous;
+          const existsInMaster = Boolean(existing) || isAmbiguous;
           const rowIsCustoms = r.fileType
             ? r.fileType === "customs"
             : Boolean(r.declarationNo || r.customsStatus || isCustomsDetected);
@@ -358,7 +351,7 @@ export function StagingUploadView({
             dateDiffs.push(`ETA: ${exEta || "-"} ➔ ${incEta}`);
           if (incTime && exTime && incTime !== exTime)
             dateDiffs.push(`เวลา: ${exTime} ➔ ${incTime}`);
-          const isDateChanged = existsInMaster && dateDiffs.length > 0;
+          const isDateChanged = Boolean(existing) && dateDiffs.length > 0;
           const dateChangeDiff = dateDiffs.join(" • ");
 
           const customsDiffs: string[] = [];
@@ -418,7 +411,7 @@ export function StagingUploadView({
               `สถานะใบขน: ${effectiveExCustoms || "-"} ➔ ${r.customsStatus}`
             );
           }
-          const isCustomsChanged = existsInMaster && customsDiffs.length > 0;
+          const isCustomsChanged = Boolean(existing) && customsDiffs.length > 0;
           const customsChangeDiff = customsDiffs.join(" • ");
 
           const incStatus = r.status || "";
@@ -426,7 +419,7 @@ export function StagingUploadView({
           const exStatus = existing?.status || "";
           const exStatusDetail = existing?.statusDetail || "";
           const isStatusChanged = Boolean(
-            existsInMaster &&
+            existing &&
               r.hasExplicitStatus &&
               incStatus &&
               (incStatus !== exStatus ||
@@ -479,7 +472,7 @@ export function StagingUploadView({
           if (existsInMaster && incCs && incCs !== "—" && incCs !== exCs) {
             metaDiffs.push(`CS: ${exCs || "-"} ➔ ${incCs}`);
           }
-          const isMetaChanged = existsInMaster && metaDiffs.length > 0;
+          const isMetaChanged = Boolean(existing) && metaDiffs.length > 0;
           const metaChangeDiff = metaDiffs.join(" • ");
 
           let note =
@@ -519,8 +512,15 @@ export function StagingUploadView({
             }
           }
 
+          if (isAmbiguous) {
+            vStatus = "warning";
+            note = AMBIGUOUS_NOTE;
+          }
+
           return {
             id: r.id || `row-${idx}-${effectiveKey}`,
+            targetId: existing?.id,
+            isAmbiguous,
             jobNo: effectiveKey,
             joinNo: r.joinNo || undefined,
             actionType: (existsInMaster ? "update" : "new") as "update" | "new",
@@ -529,7 +529,7 @@ export function StagingUploadView({
               r.customer && r.customer !== "—"
                 ? r.customer
                 : existsInMaster
-                ? existingJobMap.get(effectiveKey)?.customer || "—"
+                ? existing?.customer || "—"
                 : "ลูกค้าใหม่",
             declarationNo:
               r.declarationNo &&
@@ -583,7 +583,7 @@ export function StagingUploadView({
             isDateChanged,
             isCustomsChanged: isCustomsChanged || isMetaChanged,
             isStatusChanged,
-            isChanged: Boolean(isDateChanged || isCustomsChanged || isStatusChanged || isMetaChanged || r.isChanged),
+            isChanged: !isAmbiguous && Boolean(isDateChanged || isCustomsChanged || isStatusChanged || isMetaChanged || r.isChanged),
             oldStatus: exStatusDetail || exStatus || null,
             statusChangeDiff,
             customsChangeDiff: [customsChangeDiff, metaChangeDiff].filter(Boolean).join(" • "),
@@ -650,7 +650,11 @@ export function StagingUploadView({
             t.isNew || t.isDateChanged || t.isDriverChanged || t.isPlateChanged
         ).length || 0);
 
-      if (
+      const ambiguousCount = parsedJobs.filter((r) => r.isAmbiguous).length;
+
+      if (ambiguousCount > 0) {
+        showToast(`มี ${ambiguousCount} งานที่เลขซ้ำและระบุแถวไม่ได้ ระบบจะข้าม กรุณาแก้จากหน้ารายละเอียดงาน`);
+      } else if (
         totalActionable > 0 ||
         parsedJobs.length + parsedTransports.length > 0
       ) {
@@ -671,7 +675,7 @@ export function StagingUploadView({
         reader.onload = (e) => {
           const content = e.target?.result as string;
           if (content) {
-            const parsed = parseCSVText(content, files[0].name, existingJobMap);
+            const parsed = parseCSVText(content, files[0].name, jobIndex);
             setStagingData(parsed);
             const safe = computeSafeSelection(parsed);
             setSelectedIds(safe);
@@ -703,29 +707,33 @@ export function StagingUploadView({
     let applyNew = 0;
     let dateUpdatedCount = 0;
 
-    const jobIndexMap = new Map<string, number>();
+    const idxById = new Map<string, number>();
     updatedJobsList.forEach((j, idx) => {
-      if (j.jobNo) jobIndexMap.set(j.jobNo.trim().toUpperCase(), idx);
-      if (j.joinNo) {
-        const jjn = j.joinNo
-          .trim()
-          .toUpperCase()
-          .replace(/\s*\((SEA|AIR)\)\s*$/i, "")
-          .trim();
-        if (jjn && !jobIndexMap.has(jjn)) jobIndexMap.set(jjn, idx);
-      }
+      if (j.id) idxById.set(String(j.id), idx);
     });
+    const currentIndex = buildJobIndex(currentJobs);
+    // งานใหม่ที่เพิ่มในรอบนี้ (กันเพิ่มซ้ำ)
+    const addedIndexMap = new Map<string, number>();
 
     for (const stg of recordsToApply) {
+      if (stg.isAmbiguous) continue;
       const stgKey = stg.jobNo.trim().toUpperCase();
       const stgJoin = (stg.joinNo || "")
         .trim()
         .toUpperCase()
         .replace(/\s*\((SEA|AIR)\)\s*$/i, "")
         .trim();
-      const existingIdx =
-        jobIndexMap.get(stgKey) ??
-        (stgJoin ? jobIndexMap.get(stgJoin) : undefined);
+
+      let existingIdx = stg.targetId ? idxById.get(String(stg.targetId)) : undefined;
+      if (existingIdx === undefined) {
+        existingIdx =
+          addedIndexMap.get(stgKey) ?? (stgJoin ? addedIndexMap.get(stgJoin) : undefined);
+      }
+      if (existingIdx === undefined) {
+        const matched = resolveByKeys(currentIndex, stgKey, stgJoin, stg);
+        if (matched.ambiguous) continue;
+        if (matched.job) existingIdx = idxById.get(String(matched.job.id));
+      }
 
       if (existingIdx !== undefined) {
         if (
@@ -757,8 +765,8 @@ export function StagingUploadView({
       updatedJobsList.push(newJobRecord);
       changedJobs.push(newJobRecord);
       const newIdx = updatedJobsList.length - 1;
-      jobIndexMap.set(stgKey, newIdx);
-      if (stgJoin && !jobIndexMap.has(stgJoin)) jobIndexMap.set(stgJoin, newIdx);
+      addedIndexMap.set(stgKey, newIdx);
+      if (stgJoin && !addedIndexMap.has(stgJoin)) addedIndexMap.set(stgJoin, newIdx);
     }
 
     return { updatedJobsList, changedJobs, applyNew, dateUpdatedCount };
@@ -948,21 +956,26 @@ export function StagingUploadView({
       showToast("กรุณาระบุเลข Job No ก่อนบันทึก");
       return;
     }
-    const existsInMaster = existingJobMap.has(cleanJobNo);
+    const rematch = resolveByKeys(jobIndex, cleanJobNo, undefined, editForm);
+    const existsInMaster = Boolean(rematch.job) || rematch.ambiguous;
     const updated = stagingData.map((r) => {
       if (r.id !== id) return r;
+      // เลขงานไม่เปลี่ยน = คงแถวเป้าหมายเดิม
+      const sameNo = cleanJobNo === r.jobNo;
       const merged: StagingRecord = {
         ...r,
         ...editForm,
         jobNo: cleanJobNo,
+        targetId: sameNo ? r.targetId : rematch.job?.id,
+        isAmbiguous: sameNo ? r.isAmbiguous : rematch.ambiguous,
         actionType: existsInMaster ? "update" : "new",
         customer:
           (editForm.customer || "").trim() ||
           (existsInMaster
-            ? existingJobMap.get(cleanJobNo)?.customer || "—"
+            ? rematch.job?.customer || "—"
             : "ลูกค้าใหม่"),
-        validationStatus: "valid",
-        validationNote: undefined,
+        validationStatus: !sameNo && rematch.ambiguous ? "warning" : "valid",
+        validationNote: (sameNo ? r.isAmbiguous : rematch.ambiguous) ? AMBIGUOUS_NOTE : undefined,
       };
       return merged;
     });

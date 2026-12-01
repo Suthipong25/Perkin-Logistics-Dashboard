@@ -189,6 +189,14 @@ export default function DashboardClient({
     initialJobNo || null
   );
 
+  // id ของแถวที่เลือก (เลขงานซ้ำได้ จึงใช้ jobNo อย่างเดียวไม่พอ)
+  const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
+
+  const openJob = (jobNo: string, id?: string) => {
+    setSelectedJobNo(jobNo);
+    setSelectedJobId(id ?? null);
+  };
+
   // รหัสงานที่เพิ่งได้รับการอัปเดต (สำหรับแสดงแถบสีไฮไลต์ Flash Animation)
   const [highlightedJobNo, setHighlightedJobNo] = useState<string | null>(null);
 
@@ -208,10 +216,12 @@ export default function DashboardClient({
   const advPageSize = 50;
 
   // ค้นหา Job Record ที่กำลังเลือกเปิดดูใน Drawer + ดัชนี O(1) สำหรับหน้า Advances
-  const selectedJob = useMemo(
-    () => jobs.find((j) => j.jobNo === selectedJobNo) || null,
+  const sameNoJobs = useMemo(
+    () => (selectedJobNo ? jobs.filter((j) => j.jobNo === selectedJobNo) : []),
     [jobs, selectedJobNo]
   );
+  const selectedJob =
+    sameNoJobs.find((j) => selectedJobId && j.id === selectedJobId) || sameNoJobs[0] || null;
 
   const { jobNoSet, completedJobNoSet } = useMemo(() => {
     const allSet = new Set<string>();
@@ -326,7 +336,9 @@ export default function DashboardClient({
    */
   const handleJobUpdated = (updatedJob: JobRecord) => {
     setJobs((prev) =>
-      prev.map((j) => (j.jobNo === updatedJob.jobNo ? updatedJob : j))
+      prev.map((j) =>
+        (updatedJob.id ? j.id === updatedJob.id : j.jobNo === updatedJob.jobNo) ? updatedJob : j
+      )
     );
     setHighlightedJobNo(updatedJob.jobNo);
     setTimeout(() => {
@@ -376,6 +388,7 @@ export default function DashboardClient({
               { id: "jobs", label: "ทะเบียนชิปเมนท์", icon: Briefcase },
               { id: "transport", label: "ตารางเดินรถ", icon: Truck },
               { id: "advances", label: "เงินทดรองจ่าย", icon: Wallet },
+              { id: "freight", label: "AIR/OCEAN FREIGHT", icon: Globe2 },
               { id: "upload", label: "นำเข้าไฟล์ FWD", icon: UploadCloud },
               {
                 id: "safety",
@@ -388,7 +401,6 @@ export default function DashboardClient({
               return (
                 <button
                   key={item.id}
-              { id: "freight", label: "AIR/OCEAN FREIGHT", icon: Globe2 },
                   onClick={() => {
                     setPage(item.id as PageKey);
                     setSidebarOpen(false);
@@ -452,13 +464,13 @@ export default function DashboardClient({
               <span>{isSyncing ? "กำลังซิงก์..." : "รีเฟรชข้อมูล"}</span>
             </button>
 
-            {/* ปุ่มดาวน์โหลดไฟล์ Master Excel เพื่อนำไปอัปเดตบน SharePoint */}
+            {/* ส่งออกข้อมูลปัจจุบันของเว็บ (ไม่ใช่ไฟล์ Booking Report) */}
             <a
               href="/api/export"
-              download="2026_Booking_Report_Latest.xlsx"
-              aria-label="ดาวน์โหลดไฟล์ 2026 Booking Report ล่าสุดเพื่อนำไปอัปเดตบน SharePoint"
+              download
+              aria-label="ดาวน์โหลดข้อมูลปัจจุบันของเว็บเป็นไฟล์ Excel"
               className="hidden sm:flex items-center gap-1.5 h-9 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-[background-color,border-color] duration-150 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-[#0d7a5f] btn-press shadow-2xs"
-              title="ดาวน์โหลดไฟล์ 2026 Booking Report ล่าสุดเพื่อนำไปอัปเดตบน SharePoint"
+              title="ข้อมูลปัจจุบันของเว็บ — ไม่ใช่ไฟล์ 2026 Booking Report ห้ามนำไปทับบน SharePoint"
             >
               <FileSpreadsheet className="w-4 h-4 text-[#0d7a5f]" />
               <span>ส่งออก Excel</span>
@@ -499,7 +511,7 @@ export default function DashboardClient({
                 transport={transport}
                 monthFilter={monthFilter}
                 setMonthFilter={setMonthFilter}
-                onSelectJobNo={(jobNo) => setSelectedJobNo(jobNo)}
+                onSelectJobNo={openJob}
                 onNavigateJobs={(overdueOnly) => {
                   setJobsOverdueOnly(Boolean(overdueOnly));
                   setPage("jobs");
@@ -513,7 +525,7 @@ export default function DashboardClient({
                 jobs={jobs}
                 monthFilter={monthFilter}
                 setMonthFilter={setMonthFilter}
-                onSelectJobNo={(jobNo) => setSelectedJobNo(jobNo)}
+                onSelectJobNo={openJob}
                 initialOverdueOnly={jobsOverdueOnly}
                 highlightedJobNo={highlightedJobNo}
               />
@@ -523,7 +535,7 @@ export default function DashboardClient({
           {page === "transport" && (
             <TransportTable
               transport={transport}
-              onSelectJobNo={(jobNo) => setSelectedJobNo(jobNo)}
+              onSelectJobNo={(jobNo) => openJob(jobNo)}
             />
           )}
 
@@ -620,14 +632,14 @@ export default function DashboardClient({
                             aria-label={`เปิดดูงาน ${r.jobNo} ของเงินทดรองจ่าย ${r.advNo}`}
                             onClick={() => {
                               if (jobNoSet.has(r.jobNo)) {
-                                setSelectedJobNo(r.jobNo);
+                                openJob(r.jobNo);
                               }
                             }}
                             onKeyDown={(e) => {
                               if (e.key === "Enter" || e.key === " ") {
                                 e.preventDefault();
                                 if (jobNoSet.has(r.jobNo)) {
-                                  setSelectedJobNo(r.jobNo);
+                                  openJob(r.jobNo);
                                 }
                               }
                             }}
@@ -744,6 +756,11 @@ export default function DashboardClient({
             );
           })()}
 
+          {/* VIEW: AIR/OCEAN FREIGHT */}
+          {page === "freight" && (
+            <FreightView dataset={freight} onDatasetChange={setFreight} showToast={showToast} />
+          )}
+
           {/* VIEW 5: UPLOAD & AUTO-UPDATE PIPELINE (STAGING SANDBOX) */}
           {page === "upload" && (
             <StagingUploadView
@@ -756,11 +773,6 @@ export default function DashboardClient({
               }}
               onApplyTransportUpload={(updatedTransport, summaryText, keepPage) => {
                 setTransport(updatedTransport);
-          {/* VIEW: AIR/OCEAN FREIGHT */}
-          {page === "freight" && (
-            <FreightView dataset={freight} onDatasetChange={setFreight} showToast={showToast} />
-          )}
-
                 if (!keepPage) setPage("transport");
                 showToast(summaryText);
               }}
@@ -775,8 +787,9 @@ export default function DashboardClient({
               qualityAlerts={qualityAlerts}
               snapshots={snapshots}
               isSyncing={isSyncing}
-              onSyncNow={() => handleSyncNow(false)}
-              onSelectJobNo={(jobNo) => setSelectedJobNo(jobNo)}
+              onSyncNow={() => handleSyncNow(true)}
+              showToast={showToast}
+              onSelectJobNo={(jobNo) => openJob(jobNo)}
             />
           )}
         </div>
@@ -788,6 +801,8 @@ export default function DashboardClient({
      * -------------------------------------------------------------------- */}
     <JobDrawer
       selectedJob={selectedJob}
+      sameNoJobs={sameNoJobs}
+      onSelectRow={(id) => setSelectedJobId(id)}
       onClose={() => setSelectedJobNo(null)}
       onJobUpdated={handleJobUpdated}
       showToast={showToast}

@@ -19,7 +19,7 @@
  * ============================================================================
  */
 
-import { JobRecord, ServiceKey } from "@/types/dashboard";
+import { JobRecord, ServiceKey, TransportRecord } from "@/types/dashboard";
 
 /* ============================================================================
  * 1. SERVICES & METADATA CONFIGURATION
@@ -393,3 +393,28 @@ export function classifyContainer(raw: string | undefined): string {
   if (low.includes("20")) return "20' DC";
   return "รถบรรทุก 4/6 ล้อ";
 }
+
+
+/*
+ * Transport นับจากตารางเที่ยวรถ (เลข TS) ไม่ใช่ตารางงาน
+ * งานในตารางงานที่บริการเป็น "Transport" เป็นสำเนาของเที่ยวรถจากไฟล์ Booking Report จึงไม่นับซ้ำ
+ */
+/** เดือนของเที่ยวรถตามเลข TS (TS26MMxxxx) แบบเดียวกับรายงาน Job Submitted Summary */
+export function tripMonth(t: TransportRecord): string | null {
+  const m = String(t.tripNo || t.transportNo || "").trim().toUpperCase().match(/^TS(\d{2})(\d{2})/);
+  if (m && Number(m[2]) >= 1 && Number(m[2]) <= 12) return `20${m[1]}-${m[2]}`;
+  const d = String(t.deliverDate || t.deliver || t.pickupDate || "");
+  return /^\d{4}-\d{2}/.test(d) ? d.slice(0, 7) : null;
+}
+
+/** วันที่ปฏิบัติงานของเที่ยวรถ (วันส่งมอบ ถ้าไม่มีใช้วันรับตู้) */
+export const tripDay = (t: TransportRecord) => String(t.deliverDate || t.deliver || t.pickupDate || "");
+
+/** สถานะเที่ยวรถเทียบกับสถานะงาน: ส่งมอบแล้ว = Complete, ยกเลิก = Cancelled, อื่น ๆ = Control */
+export function tripStage(t: TransportRecord): "Control" | "Completed" | "Cancelled" {
+  const s = String(t.status || "");
+  if (s.includes("ส่งมอบ") || /deliver|complete/i.test(s)) return "Completed";
+  if (s.includes("ยกเลิก") || /cancel/i.test(s)) return "Cancelled";
+  return "Control";
+}
+

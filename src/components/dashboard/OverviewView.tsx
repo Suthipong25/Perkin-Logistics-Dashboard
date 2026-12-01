@@ -30,6 +30,9 @@ import {
   isOpen,
   classifyJob,
   JobStage,
+  tripMonth,
+  tripStage,
+  tripDay,
 } from "@/lib/dashboard-helpers";
 import TrendChart, { SERIES_LIST } from "./TrendChart";
 import { Calendar } from "lucide-react";
@@ -57,7 +60,7 @@ export interface OverviewViewProps {
   /** ฟังก์ชันเปลี่ยนตัวกรองเดือน */
   setMonthFilter: (m: string) => void;
   /** ฟังก์ชันเปิดดูรายละเอียดงานผ่าน Drawer */
-  onSelectJobNo: (jobNo: string) => void;
+  onSelectJobNo: (jobNo: string, id?: string) => void;
   /** ฟังก์ชันนำทางไปยังตารางงานทั้งหมด (สามารถส่ง overdueOnly = true ได้) */
   onNavigateJobs: (overdueOnly?: boolean) => void;
 }
@@ -79,6 +82,9 @@ export default function OverviewView({
       monthFilter === "all"
         ? jobs
         : jobs.filter((j) => getJobMonth(j) === monthFilter);
+    const targetShipments = targetJobs.filter((j) => j.service !== "Transport");
+    const targetTrips =
+      monthFilter === "all" ? transport : transport.filter((t) => tripMonth(t) === monthFilter);
 
     // 1.1 นับจำนวนงานตามสถานะหลัก
     const byStatus: Record<string, number> = {
@@ -108,7 +114,7 @@ export default function OverviewView({
         customers.add(job.consignee || job.customer);
       }
       const age = daysOpen(job);
-      if (isOpen(job) && age !== null && age > 0) overdue += 1;
+      if (job.service !== "Transport" && isOpen(job) && age !== null && age > 0) overdue += 1;
     }
 
     // 1.3 จำแนกสถานะงานตามลำดับ FWD System (ดู classifyJob ด้านบน)
@@ -124,7 +130,19 @@ export default function OverviewView({
     ];
 
     const matrixRows = matrixDefs.map((def) => {
-      const list = targetJobs.filter(
+      if (def.isTransport) {
+        const count = (stage: string) => targetTrips.filter((t) => tripStage(t) === stage).length;
+        return {
+          ...def,
+          total: targetTrips.length,
+          booking: 0,
+          control: count("Control"),
+          waiting: 0,
+          completed: count("Completed"),
+          cancelled: count("Cancelled"),
+        };
+      }
+      const list = targetShipments.filter(
         (j) => (j.service || "").toUpperCase() === def.key.toUpperCase()
       );
       const booking = list.filter((j) => classifyJob(j) === "Booking").length;
@@ -155,12 +173,12 @@ export default function OverviewView({
     // คำนวณงานค้างเลยกำหนด
     const allOverdueJobs = jobs
       .map((j) => ({ ...j, _age: daysOpen(j) }))
-      .filter((j) => isOpen(j) && j._age !== null && j._age > 0)
+      .filter((j) => j.service !== "Transport" && isOpen(j) && j._age !== null && j._age > 0)
       .sort((a, b) => (b._age || 0) - (a._age || 0));
 
     const monthOverdueJobs = targetJobs
       .map((j) => ({ ...j, _age: daysOpen(j) }))
-      .filter((j) => isOpen(j) && j._age !== null && j._age > 0)
+      .filter((j) => j.service !== "Transport" && isOpen(j) && j._age !== null && j._age > 0)
       .sort((a, b) => (b._age || 0) - (a._age || 0));
 
     const isShowingAllFallback =
@@ -171,12 +189,17 @@ export default function OverviewView({
       : (monthOverdueJobs.length > 0 ? monthOverdueJobs.slice(0, 10) : allOverdueJobs.slice(0, 10));
 
     const allOverdueCount = allOverdueJobs.length;
-    const transportCount = targetJobs.filter((j) => j.service === "Transport").length;
-    const totalWithTransport = targetJobs.length;
-    const shipmentCount = totalWithTransport - transportCount;
+    // ชิปเมนท์ (ไม่รวมแถว Transport ในตารางงาน) + เที่ยวรถจากตารางเดินรถ
+    const transportCount = targetTrips.length;
+    const shipmentCount = targetShipments.length;
+    const totalWithTransport = shipmentCount + transportCount;
     const total = totalWithTransport;
-    const completed = byStatus.Completed || 0;
-    const open = (byStatus["In Progress"] || 0) + (byStatus.Booking || 0);
+    const completed =
+      targetShipments.filter((j) => j.status === "Completed").length +
+      targetTrips.filter((t) => tripStage(t) === "Completed").length;
+    const open =
+      targetShipments.filter((j) => isOpen(j)).length +
+      targetTrips.filter((t) => tripStage(t) === "Control").length;
 
     const bookingCount = matrixTotals.booking;
     const controlCount = matrixTotals.control;
@@ -220,12 +243,12 @@ export default function OverviewView({
   ];
 
   // นับงานแยกตามบริการของรายการงานที่ส่งเข้ามา
-  const countByService = (list: JobRecord[]) => {
+  const countByService = (list: JobRecord[], trips: TransportRecord[]) => {
     const si = list.filter((j) => j.service === "SEA Import").length;
     const se = list.filter((j) => j.service === "SEA Export").length;
     const ai = list.filter((j) => j.service === "AIR Import").length;
     const ae = list.filter((j) => (j.service || "").toUpperCase().includes("AIR EXP")).length;
-    const trn = list.filter((j) => j.service === "Transport").length;
+    const trn = trips.length;
     const frt = list.filter((j) => j.service === "Freight").length;
     return {
       total: si + se + ai + ae + frt,
@@ -235,7 +258,9 @@ export default function OverviewView({
       airExport: ae,
       transport: trn,
       freight: frt,
-      completed: list.filter((j) => j.status === "Completed").length,
+      completed:
+        list.filter((j) => j.status === "Completed" && j.service !== "Transport").length +
+        trips.filter((t) => tripStage(t) === "Completed").length,
     };
   };
 
@@ -250,14 +275,17 @@ export default function OverviewView({
     return j.jobDate || j.etd || j.eta || "";
   };
 
-  const buildMonths = (list: JobRecord[]) =>
+  const buildMonths = (list: JobRecord[], trips: TransportRecord[]) =>
     Array.from({ length: 12 }, (_, idx) => {
       const mKey = `2026-${String(idx + 1).padStart(2, "0")}`;
       return {
         key: mKey,
         label: THAI_MONTH_SHORT[idx],
         fullLabel: `${THAI_MONTH_NAMES[idx]} 2026`,
-        ...countByService(list.filter((j) => getJobMonth(j) === mKey)),
+        ...countByService(
+          list.filter((j) => getJobMonth(j) === mKey),
+          trips.filter((t) => tripMonth(t) === mKey)
+        ),
       };
     });
 
@@ -266,7 +294,7 @@ export default function OverviewView({
   const activeTargetMonth =
     monthFilter !== "all" ? monthFilter : currentMonth.startsWith("2026-") ? currentMonth : "2026-12";
 
-  const buildDaily = (list: JobRecord[]) => {
+  const buildDaily = (list: JobRecord[], trips: TransportRecord[]) => {
     const [year, month] = activeTargetMonth.split("-").map(Number);
     const daysInMonth = new Date(year || 2026, month || 11, 0).getDate();
     const monthJobs = list.filter((j) => getJobMonth(j) === activeTargetMonth);
@@ -278,7 +306,11 @@ export default function OverviewView({
         key: dKey,
         label: String(day),
         fullLabel: `วันที่ ${day} ${monthName} 2026`,
-        ...countByService(monthJobs.filter((j) => jobDayKey(j).startsWith(dKey))),
+        ...countByService(
+          monthJobs.filter((j) => jobDayKey(j).startsWith(dKey)),
+          // รายวันใช้วันส่งมอบจริง จึงอาจต่างจากยอดรายเดือนที่ใช้เลข TS เล็กน้อย
+          trips.filter((t) => tripDay(t).startsWith(dKey))
+        ),
       };
     });
   };
@@ -286,11 +318,11 @@ export default function OverviewView({
   // ข้อมูลกราฟ Overall (รวมทุกสถานะงาน ทั้งรายวัน 1-31 และรายเดือน 1-12)
   const overallChart = useMemo(
     () => ({
-      months: buildMonths(jobs),
-      daily: buildDaily(jobs),
+      months: buildMonths(jobs, transport),
+      daily: buildDaily(jobs, transport),
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [jobs, activeTargetMonth]
+    [jobs, transport, activeTargetMonth]
   );
 
   // ข้อมูล 4 กราฟแยกตามสถานะงาน
@@ -298,10 +330,11 @@ export default function OverviewView({
     () =>
       STAGE_CHARTS.map((s) => {
         const list = jobs.filter((j) => classifyJob(j) === s.key);
-        return { ...s, months: buildMonths(list), daily: buildDaily(list) };
+        const trips = transport.filter((t) => tripStage(t) === s.key);
+        return { ...s, months: buildMonths(list, trips), daily: buildDaily(list, trips) };
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [jobs, activeTargetMonth]
+    [jobs, transport, activeTargetMonth]
   );
 
   /* ==========================================================================

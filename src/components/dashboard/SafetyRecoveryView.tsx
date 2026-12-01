@@ -7,14 +7,13 @@
  * คอมโพเนนต์ด้านความปลอดภัยของข้อมูล และการสำรองกู้คืน (Daily Snapshots Archive)
  * 
  * ความสามารถหลัก:
- * 1. โหมดสถาปัตยกรรม Read-Only ไม่แก้ไขสูตรหรือชีทของพนักงาน
- * 2. บันทึกสำเนา Snapshot ฉบับเต็มของไฟล์ Excel ในเซิร์ฟเวอร์แบบ Versioning
- * 3. ดาวน์โหลดไฟล์ .xlsx ฉบับสมบูรณ์ย้อนหลังเพื่อกู้คืนได้ 100%
- * 4. ปุ่มคลิกสั่งสำรองข้อมูลชุดใหม่ทันที (Backup Now)
+ * 1. ปุ่มสำรองข้อมูล: สร้างไฟล์ .xlsx จากข้อมูลปัจจุบันแล้วดาวน์โหลด
+ * 2. บน server ที่ไม่ใช่ Vercel จะเก็บไฟล์และเพิ่มในรายการด้วย
+ * 3. ไม่มีการสำรองอัตโนมัติ และไม่มีการกู้คืนอัตโนมัติ
  * ============================================================================
  */
 
-import React from "react";
+import React, { useState } from "react";
 import {
   ShieldCheck,
   History,
@@ -37,8 +36,10 @@ export interface SafetyRecoveryViewProps {
   qualityAlerts?: QualityAlertsReport;
   /** สถานะว่ากำลังซิงก์หรือสำรองข้อมูลอยู่หรือไม่ */
   isSyncing: boolean;
-  /** ฟังก์ชันสั่งซิงก์และสำรองข้อมูลใหม่ทันที */
+  /** โหลดข้อมูลและรายการไฟล์สำรองใหม่ */
   onSyncNow: () => void;
+  /** แสดงข้อความแจ้งผล */
+  showToast: (msg: string) => void;
   /** ฟังก์ชันเมื่อคลิกเลือก Job No เพื่อเปิดดูใน Drawer */
   onSelectJobNo?: (jobNo: string) => void;
 }
@@ -47,7 +48,49 @@ export default function SafetyRecoveryView({
   snapshots,
   isSyncing,
   onSyncNow,
+  showToast,
 }: SafetyRecoveryViewProps) {
+  const [isBackingUp, setIsBackingUp] = useState(false);
+
+  async function handleBackup() {
+    setIsBackingUp(true);
+    try {
+      const res = await fetch("/api/backups", { method: "POST", cache: "no-store" });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || `HTTP ${res.status}`);
+      }
+      const blob = await res.blob();
+      const filename =
+        res.headers.get("content-disposition")?.match(/filename="([^"]+)"/)?.[1] || "snapshot.xlsx";
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+      const status = res.headers.get("x-snapshot-status");
+      if (status === "saved") {
+        onSyncNow();
+        showToast("สำรองข้อมูลแล้ว: ดาวน์โหลดไฟล์และเก็บไว้บน server");
+      } else if (status === "too_soon") {
+        showToast("ดาวน์โหลดไฟล์แล้ว (ไม่เก็บซ้ำบน server เพราะเพิ่งเก็บไม่ถึง 1 นาที)");
+      } else if (status === "save_failed") {
+        showToast("ดาวน์โหลดไฟล์แล้ว แต่เก็บบน server ไม่สำเร็จ กรุณาเก็บไฟล์ที่ดาวน์โหลดไว้");
+      } else {
+        showToast("ดาวน์โหลดไฟล์สำรองแล้ว server นี้ไม่เก็บไฟล์ กรุณาเก็บไฟล์ไว้เอง");
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      showToast(`สำรองข้อมูลไม่สำเร็จ: ${msg}`);
+    } finally {
+      setIsBackingUp(false);
+    }
+  }
+
   return (
     <div className="space-y-6">
       {/* --------------------------------------------------------------------
@@ -87,19 +130,19 @@ export default function SafetyRecoveryView({
                 ประวัติสำรองข้อมูล & กู้คืน (Daily Snapshots Archive)
               </h2>
               <p className="text-[12px] text-[#526275]">
-                ระบบจัดเก็บสำเนาไฟล์ย้อนหลัง {snapshots.length} เวอร์ชัน สามารถดาวน์โหลดไฟล์ต้นฉบับไปกู้คืนได้ทุกช่วงเวลา
+                รายการไฟล์สำรอง {snapshots.length} รายการ (บางรายการเก่าอาจไม่มีไฟล์อยู่บน server นี้)
               </p>
             </div>
           </div>
 
           <button
-            onClick={onSyncNow}
-            disabled={isSyncing}
+            onClick={handleBackup}
+            disabled={isBackingUp || isSyncing}
             className="h-8 px-3.5 rounded-[6px] bg-[#073766] hover:bg-[#0c2948] disabled:opacity-60 text-white font-medium text-xs flex items-center gap-1.5 shadow-sm transition-colors"
-            title="ดึงข้อมูลล่าสุด (ไม่ได้สร้าง Snapshot ใหม่)"
+            title="สร้างไฟล์สำรองจากข้อมูลปัจจุบันและดาวน์โหลด"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? "animate-spin" : ""}`} />
-            <span>{isSyncing ? "กำลังซิงก์..." : "ซิงก์ข้อมูลล่าสุด"}</span>
+            <RefreshCw className={`w-3.5 h-3.5 ${isBackingUp ? "animate-spin" : ""}`} />
+            <span>{isBackingUp ? "กำลังสร้างไฟล์..." : "สำรองข้อมูลเดี๋ยวนี้"}</span>
           </button>
         </div>
 
@@ -108,7 +151,7 @@ export default function SafetyRecoveryView({
           <div className="p-4 rounded-[8px] bg-[#eaf4fc] border border-[#073766]/20 flex items-start gap-3 mb-5">
             <ShieldCheck className="w-5 h-5 text-[#073766] shrink-0 mt-0.5" />
             <div className="text-[13px] text-[#073766] leading-relaxed">
-              <b>หมายเหตุ:</b> ขณะนี้การซิงก์ข้อมูล<b>ไม่ได้สร้าง Snapshot ใหม่</b> ตารางด้านล่างแสดงเฉพาะไฟล์สำรองที่บันทึกไว้เดิม กรุณาตรวจวันที่ของไฟล์ก่อนนำไปกู้คืน
+              <b>หมายเหตุ:</b> สำรองเฉพาะเมื่อกดปุ่ม (<b>ไม่มีการสำรองอัตโนมัติ</b>) ไฟล์เก็บข้อมูลงาน เที่ยวรถ และเงินทดรอง ไม่มีสูตรหรือรูปแบบของไฟล์ Booking Report และ<b>ไม่มีปุ่มกู้คืนอัตโนมัติ</b> ควรเก็บไฟล์ที่ดาวน์โหลดไว้นอกเครื่อง server ด้วย
             </div>
           </div>
 
@@ -157,7 +200,7 @@ export default function SafetyRecoveryView({
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] bg-[#0d7a5f] hover:bg-[#0b634d] text-white text-xs font-semibold shadow-sm transition-colors"
                         >
                           <Download className="w-3.5 h-3.5" />
-                          <span>ดาวน์โหลด .xlsx เพื่อกู้คืน</span>
+                          <span>ดาวน์โหลด .xlsx</span>
                         </a>
                       </td>
                     </tr>

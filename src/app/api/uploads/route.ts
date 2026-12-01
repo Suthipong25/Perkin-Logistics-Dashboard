@@ -31,6 +31,7 @@ import {
   buildUpdatedJob,
   buildNewJob,
 } from "@/lib/upload-sync-helpers";
+import { AMBIGUOUS_NOTE, buildJobIndex, resolveByKeys } from "@/lib/job-match";
 
 export const dynamic = "force-dynamic";
 
@@ -216,14 +217,9 @@ export async function POST(req: NextRequest) {
         if (key) existingTransMap.set(key, t);
       });
 
-      const existingJobMap = new Map<string, JobRecord>();
-      existingJobs.forEach((j) => {
-        if (j.jobNo) existingJobMap.set(j.jobNo.trim().toUpperCase(), j);
-        if (j.joinNo) {
-          const jn = j.joinNo.trim().toUpperCase().replace(/\s*\((SEA|AIR)\)\s*$/i, "").trim();
-          if (jn) existingJobMap.set(jn, j);
-        }
-      });
+      const jobIndex = buildJobIndex(existingJobs);
+      const jobsById = new Map(existingJobs.map((j) => [String(j.id), j] as const));
+      const isKnownJobNo = (key: string) => jobIndex.byNo.has(key) || jobIndex.byJoin.has(key);
 
       const fileResults: Array<{
         name: string;
@@ -305,7 +301,7 @@ export async function POST(req: NextRequest) {
             if (isActionable) actionableTrips++;
 
             const linkedJobClean = String(t.jobNo || "").trim().toUpperCase();
-            const hasLinkedJob = Boolean(linkedJobClean && existingJobMap.has(linkedJobClean));
+            const hasLinkedJob = Boolean(linkedJobClean && isKnownJobNo(linkedJobClean));
 
             const enriched = {
               ...t,
@@ -347,10 +343,15 @@ export async function POST(req: NextRequest) {
             const rawJoin = stripModeSuffix(String(r.joinNo || ""));
             if (!rawKey && !rawJoin) continue;
 
-            const existing =
-              (rawKey ? existingJobMap.get(rawKey) : undefined) ||
-              (rawJoin ? existingJobMap.get(rawJoin) : undefined);
-            const exists = Boolean(existing);
+            // ใช้ผลจับคู่จาก parser ก่อน ถ้าไม่มีจึงจับคู่ด้วยเลขงาน
+            const fromParser = r.targetId ? jobsById.get(String(r.targetId)) : undefined;
+            const matched = fromParser
+              ? { job: fromParser, ambiguous: false }
+              : r.isAmbiguous
+              ? { job: undefined, ambiguous: true }
+              : resolveByKeys(jobIndex, rawKey, rawJoin, r);
+            const existing = matched.job;
+            const exists = Boolean(existing) || matched.ambiguous;
 
             const canonicalKey = existing
               ? stripModeSuffix(existing.jobNo)
@@ -383,6 +384,7 @@ export async function POST(req: NextRequest) {
             const isActionable =
               isGenuineNew ||
               (exists &&
+                !matched.ambiguous &&
                 (Boolean(r.isDateChanged) ||
                   Boolean(r.isStatusChanged) ||
                   Boolean(r.isCustomsChanged) ||
@@ -399,6 +401,9 @@ export async function POST(req: NextRequest) {
                   ? rawKey
                   : r.joinNo || "",
               fileType: parsed.fileType || "fwd",
+              targetId: existing?.id,
+              isAmbiguous: matched.ambiguous,
+              ...(matched.ambiguous ? { validationNote: AMBIGUOUS_NOTE } : {}),
               isPastOrOld,
               isBlankDummy,
               isGenuineNew,
@@ -430,7 +435,7 @@ export async function POST(req: NextRequest) {
         const linkedJobClean = stripModeSuffix(String(trip.jobNo || ""));
         if (
           linkedJobClean &&
-          (existingJobMap.has(linkedJobClean) || combinedJobsMap.has(linkedJobClean))
+          (isKnownJobNo(linkedJobClean) || combinedJobsMap.has(linkedJobClean))
         ) {
           trip.hasLinkedJob = true;
           if (trip.validationNote.includes("ขนส่งทั่วไป")) {
@@ -446,11 +451,12 @@ export async function POST(req: NextRequest) {
       if (autoApply) {
         const actionableJobsToApply: JobRecord[] = [];
         for (const stg of allJobRows) {
+          if (stg.isAmbiguous) continue;
           if (
             stg.actionType === "update" &&
             (stg.isDateChanged || stg.isStatusChanged || stg.isCustomsChanged || stg.isChanged)
           ) {
-            const existing = existingJobMap.get(stg.jobNo.toUpperCase());
+            const existing = jobsById.get(String(stg.targetId));
             if (existing) {
               actionableJobsToApply.push(buildUpdatedJob(existing, stg));
             }
@@ -490,6 +496,7 @@ export async function POST(req: NextRequest) {
 
         const freshJobs = await getCurrentJobs();
         const freshTransport = await getCurrentTransport();
+        const ambiguousCount = allJobRows.filter((r) => r.isAmbiguous).length;
 
         return NextResponse.json({
           ok: true,
@@ -502,7 +509,9 @@ export async function POST(req: NextRequest) {
           totalTransport: freshTransport.length,
           jobs: freshJobs,
           transport: freshTransport,
-          message: `⚡ ซิงค์อัตโนมัติสำเร็จ ${rawFileList.length} ไฟล์! อัปเดตงาน ${actionableJobsToApply.length} รายการ และเที่ยวรถ ${actionableTripsToApply.length} เที่ยวลง Supabase ทันที`,
+          message:
+            `⚡ ซิงค์อัตโนมัติสำเร็จ ${rawFileList.length} ไฟล์! อัปเดตงาน ${actionableJobsToApply.length} รายการ และเที่ยวรถ ${actionableTripsToApply.length} เที่ยวลง Supabase ทันที` +
+            (ambiguousCount > 0 ? ` • ข้าม ${ambiguousCount} งานที่เลขซ้ำและระบุแถวไม่ได้` : ""),
         });
       }
 

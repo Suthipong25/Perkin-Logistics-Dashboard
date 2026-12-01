@@ -134,22 +134,19 @@ function syncJobToSQLiteAsync(jobNo: string, patch: Partial<JobRecord>): void {
   }
 }
 
-function syncJobToPostgresAsync(jobNo: string, patch: Partial<JobRecord>): void {
-  try {
-    const scriptPath = path.resolve(process.cwd(), "scripts/update_job_postgres.py");
-    if (!fs.existsSync(scriptPath)) return;
-
-    const pythonExe = process.env.PYTHON_PATH || "python";
-    execFile(pythonExe, [scriptPath, jobNo, JSON.stringify(patch)], () => {});
-  } catch {
-    // Non-blocking fire-and-forget
-  }
-}
-
-export function updateJobInMemory(jobNo: string, patch: Partial<JobRecord>): JobRecord | null {
+export function updateJobInMemory(
+  jobNo: string,
+  patch: Partial<JobRecord>,
+  rowId?: string
+): JobRecord | null {
   const jobs = getJobs();
-  const idx = jobs.findIndex((j) => j.jobNo === jobNo);
-  if (idx === -1) return null;
+  const sameNo = jobs.filter((j) => j.jobNo === jobNo);
+  // job_no ซ้ำได้: เลือกด้วย id ถ้าหาไม่เจอจะใช้เลขงานได้เฉพาะเมื่อมีแถวเดียว
+  const target =
+    sameNo.find((j) => rowId && j.id === rowId) ||
+    (sameNo.length === 1 ? sameNo[0] : undefined);
+  if (!target) return null;
+  const idx = jobs.indexOf(target);
 
   // 1. Instant in-memory mutation (< 0.1ms)
   jobs[idx] = { ...jobs[idx], ...patch };
@@ -161,11 +158,9 @@ export function updateJobInMemory(jobNo: string, patch: Partial<JobRecord>): Job
     persistJobsAsync();
   }, 100);
 
-  // 3. Background sync to SQLite master database & audit history
-  syncJobToSQLiteAsync(jobNo, patch);
-
-  // 4. Background sync to PostgreSQL database & audit history
-  syncJobToPostgresAsync(jobNo, patch);
+  // 3. Background sync to SQLite — สคริปต์อัปเดตด้วย job_no จึงข้ามเมื่อเลขงานซ้ำ
+  // (PostgreSQL บันทึกจาก API route แล้วด้วย id ไม่เรียกสคริปต์ Python ซ้ำ)
+  if (sameNo.length === 1) syncJobToSQLiteAsync(jobNo, patch);
 
   return jobs[idx];
 }
@@ -245,6 +240,11 @@ export function getAdvances(): AdvanceRecord[] {
     if (Array.isArray(parsed)) return parsed;
     return parsed.rows || parsed.advances || [];
   } catch {
+    return bundledAdvances || [];
+  }
+}
+
+export const ADVANCE_ROWS: AdvanceRecord[] = getAdvances();
 
 /* ============================================================================
  * AIR / OCEAN FREIGHT (data/freight.json ← scripts/build_freight.ts หรืออัปโหลดในแท็บ)
@@ -269,8 +269,3 @@ export async function saveFreight(dataset: FreightDataset): Promise<void> {
   await fs.promises.writeFile(tmpPath, JSON.stringify(dataset, null, 1), "utf-8");
   await fs.promises.rename(tmpPath, targetPath);
 }
-    return bundledAdvances || [];
-  }
-}
-
-export const ADVANCE_ROWS: AdvanceRecord[] = getAdvances();

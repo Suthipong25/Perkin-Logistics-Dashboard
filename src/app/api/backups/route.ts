@@ -1,27 +1,63 @@
 import { NextResponse } from "next/server";
 import fs from "fs";
 import path from "path";
+import { DatabaseUnavailableError, bangkokStamp, buildWorkbook, loadExportData } from "@/lib/export-workbook";
+import { getBackupsDir, saveSnapshot } from "@/lib/snapshots";
 
-function getBackupsDir(): string {
-  const candidates = [
-    process.env.BACKUPS_SNAPSHOTS_DIR,
-    path.join(process.cwd(), "backups", "snapshots"),
-    path.join(process.cwd(), "../backups/snapshots"),
-    "C:/Users/User/Desktop/n8n/backups/snapshots",
-  ].filter(Boolean) as string[];
-  return candidates.find((p) => fs.existsSync(p)) || path.join(process.cwd(), "backups", "snapshots");
-}
+// ต้องอ่าน manifest ใหม่ทุกครั้ง ไม่ prerender ตอน build
+export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    const backupsDir = getBackupsDir();
-    const manifestPath = path.join(backupsDir, "manifest.json");
+    const manifestPath = path.join(getBackupsDir(), "manifest.json");
     if (!fs.existsSync(manifestPath)) {
       return NextResponse.json({ snapshots: [] });
     }
     const data = JSON.parse(fs.readFileSync(manifestPath, "utf-8"));
     return NextResponse.json({ snapshots: data });
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+  } catch (err: unknown) {
+    console.error("[BACKUPS] list failed:", err);
+    return NextResponse.json({ error: "อ่านรายการไฟล์สำรองไม่สำเร็จ" }, { status: 500 });
+  }
+}
+
+/**
+ * สร้างไฟล์สำรองจากข้อมูลปัจจุบัน และส่งไฟล์กลับให้ดาวน์โหลดเสมอ
+ * header X-Snapshot-Status: saved | too_soon | download_only | save_failed
+ */
+export async function POST() {
+  try {
+    const data = await loadExportData();
+    const stamp = bangkokStamp();
+    const buffer = buildWorkbook(data, stamp);
+
+    let status = "download_only";
+    if (!process.env.VERCEL) {
+      try {
+        status = await saveSnapshot(buffer, stamp, {
+          jobs: data.jobs.length,
+          transport: data.transport.length,
+        });
+      } catch (saveErr) {
+        console.error("[BACKUPS] save failed:", saveErr);
+        status = "save_failed";
+      }
+    }
+
+    return new NextResponse(new Uint8Array(buffer), {
+      headers: {
+        "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "Content-Disposition": `attachment; filename="snapshot_${stamp}.xlsx"`,
+        "X-Snapshot-Status": status,
+        "Cache-Control": "no-store",
+      },
+    });
+  } catch (err: unknown) {
+    console.error("[BACKUPS] create failed:", err);
+    const unavailable = err instanceof DatabaseUnavailableError;
+    return NextResponse.json(
+      { ok: false, error: unavailable ? (err as Error).message : "สร้างไฟล์สำรองไม่สำเร็จ" },
+      { status: unavailable ? 503 : 500 }
+    );
   }
 }

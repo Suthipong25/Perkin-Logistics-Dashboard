@@ -40,6 +40,10 @@ import { X, Edit3, Check, FileSpreadsheet, Plane, Ship } from "lucide-react";
 export interface JobDrawerProps {
   /** งานที่ถูกเลือกเปิดดู (null หากไม่ได้เปิด) */
   selectedJob: JobRecord | null;
+  /** ทุกแถวที่ใช้เลขงานเดียวกับงานที่เปิดอยู่ */
+  sameNoJobs?: JobRecord[];
+  /** สลับไปยังอีกแถวที่ใช้เลขงานเดียวกัน */
+  onSelectRow?: (id: string) => void;
   /** ฟังก์ชันปิด Drawer */
   onClose: () => void;
   /** ฟังก์ชันแจ้งเตือนเมื่อข้อมูลงานถูกแก้ไขสำเร็จเพื่ออัปเดต State หลัก */
@@ -50,6 +54,8 @@ export interface JobDrawerProps {
 
 export default function JobDrawer({
   selectedJob,
+  sameNoJobs = [],
+  onSelectRow,
   onClose,
   onJobUpdated,
   showToast,
@@ -77,7 +83,7 @@ export default function JobDrawer({
       setInlineEditingStatus(false);
       setEditing(false);
     }
-  }, [selectedJob?.jobNo, selectedJob?.updateStatus]);
+  }, [selectedJob?.id, selectedJob?.jobNo, selectedJob?.updateStatus]);
 
   /* ปิดหน้าต่างเมื่อกดปุ่ม Escape (Esc) */
   useEffect(() => {
@@ -114,6 +120,7 @@ export default function JobDrawer({
     // ส่งเฉพาะฟิลด์ที่มีช่องกรอกในฟอร์มนี้ — ห้ามส่งวันที่/flag milestone ที่ฟอร์มไม่มี (จะล้างข้อมูลเดิม)
     const clearDateVal = String(fd.get("clearDate") || "") || null;
     const patch: Partial<JobRecord> & { expectedVersion?: number } = {
+      id: selectedJob.id,
       bl: effectiveBl,
       mbl: blVal,
       hbl: hblVal,
@@ -183,6 +190,7 @@ export default function JobDrawer({
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          id: selectedJob.id,
           updateStatus: formattedStatus,
           expectedVersion: selectedJob.version || 1,
         }),
@@ -256,6 +264,29 @@ export default function JobDrawer({
 
         {/* Drawer Body (Scrollable) */}
         <div className="p-6 overflow-y-auto flex-1 space-y-6">
+          {sameNoJobs.length > 1 && (
+            <div role="alert" className="rounded-[6px] border border-amber-300 bg-amber-50 p-3 text-[13px] text-amber-900 space-y-2">
+              <p className="font-semibold">
+                เลขงานนี้มี {sameNoJobs.length} รายการ กรุณาตรวจว่าเลือกถูกแถว การบันทึกจะแก้เฉพาะแถวที่เลือก
+              </p>
+              <div className="flex flex-col gap-1.5">
+                {sameNoJobs.map((row) => (
+                  <button
+                    key={row.id}
+                    type="button"
+                    disabled={saving || savingStatusText}
+                    aria-pressed={row.id === selectedJob.id}
+                    onClick={() => row.id && onSelectRow?.(row.id)}
+                    className={`text-left px-2.5 py-1.5 rounded border cursor-pointer disabled:opacity-50 ${
+                      row.id === selectedJob.id ? "border-amber-600 bg-amber-100 font-semibold" : "border-amber-200 bg-white"
+                    }`}
+                  >
+                    {row.sourceSheet || "—"} · แถว {row.sourceRow ?? "—"} · {row.service} · {row.customer || "ไม่ระบุลูกค้า"}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           {!editing ? (
             /* VIEW MODE: แสดงข้อมูลชิปเมนท์อย่างละเอียด */
             <>
@@ -717,6 +748,7 @@ export default function JobDrawer({
           ) : (
             /* EDIT MODE: ฟอร์มแก้ไขข้อมูลเพื่อส่งซิงก์กลับไปยัง Excel */
             <form
+              key={selectedJob.id || selectedJob.jobNo}
               id="jobEditForm"
               onSubmit={handleSaveEdit}
               className="space-y-4"
