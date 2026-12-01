@@ -375,10 +375,19 @@ export function freightToJobRecord(r: FreightRecord): JobRecord {
  * แถวชิปเมนท์ที่เลขงานซ้ำกับงาน Freight จะถูกตัดออกเพื่อไม่นับซ้ำ (แถว Transport คงไว้)
  */
 export function mergeFreightIntoJobs(jobs: JobRecord[], freight: FreightRecord[]): JobRecord[] {
-  if (freight.length === 0) return jobs;
   const ids = new Set(freight.map((r) => r.jobNo.toUpperCase()));
-  const kept = jobs.filter((j) => j.service === "Transport" || !ids.has(String(j.jobNo || "").trim().toUpperCase()));
+  const kept = withoutFreightJobs(jobs).filter((j) => j.service === "Transport" || !ids.has(String(j.jobNo || "").trim().toUpperCase()));
   return [...kept, ...freight.map(freightToJobRecord)];
+}
+
+/** เลขงาน Freight: SI/SE/AI/AE + ตัวเลข 8 หลัก (งานชิปปิ้งขึ้นต้นด้วย SH เช่น SHSI, SHAE) */
+export function isFreightJobNo(jobNo: string | null | undefined): boolean {
+  return /^(SI|SE|AI|AE)\d{8}$/i.test(String(jobNo || "").trim());
+}
+
+/** ตัดงาน Freight ออกจากทะเบียนชิปเมนท์ (แถว Transport ของงาน Freight คงไว้ เพราะเป็นเที่ยวรถ) */
+export function withoutFreightJobs(jobs: JobRecord[]): JobRecord[] {
+  return jobs.filter((j) => j.service === "Transport" || !isFreightJobNo(j.jobNo));
 }
 
 export function teuOf(r: FreightRecord): number {
