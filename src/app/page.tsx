@@ -8,7 +8,13 @@ import {
   getFreight,
   ADVANCE_ROWS,
 } from "@/lib/data-store";
-import { fetchAdvancesFromPostgres, fetchJobsFromPostgres, fetchTransportFromPostgres, getDbPool } from "@/lib/db";
+import {
+  fetchAdvancesFromPostgres,
+  fetchFreightFromPostgres,
+  fetchJobsFromPostgres,
+  fetchTransportFromPostgres,
+  getDbPool,
+} from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
@@ -30,10 +36,11 @@ export default async function HomePage({
     edit?: string;
   };
 }) {
-  const [pgJobs, pgTransport, pgAdvances] = await Promise.all([
+  const [pgJobs, pgTransport, pgAdvances, pgFreight] = await Promise.all([
     fetchJobsFromPostgres(),
     fetchTransportFromPostgres(),
     fetchAdvancesFromPostgres(),
+    fetchFreightFromPostgres(),
   ]);
 
   // ตั้งค่าฐานข้อมูลไว้แต่ดึงไม่ได้ = หน้าเว็บกำลังแสดงข้อมูลสำรองจากไฟล์ ต้องแจ้งผู้ใช้
@@ -45,7 +52,8 @@ export default async function HomePage({
   const quality = getQuality();
   const qualityAlerts = getQualityAlerts();
   const snapshots = getSnapshots();
-  const freight = getFreight();
+  // Freight: Supabase (public.freight_jobs) ก่อน ถ้ายังไม่มีตาราง/ข้อมูลใช้ data/freight.json
+  const freight = pgFreight && pgFreight.records.length > 0 ? pgFreight : getFreight();
 
   const validPages: PageKey[] = [
     "overview",

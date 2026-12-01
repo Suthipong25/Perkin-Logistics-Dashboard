@@ -1,5 +1,6 @@
 import { Pool, PoolClient } from "pg";
 import { AdvanceRecord, JobRecord, TransportRecord } from "@/types/dashboard";
+import type { FreightDataset, FreightRecord } from "@/lib/freight-parser";
 
 let pool: Pool | null = null;
 let localPool: Pool | null = null;
@@ -650,5 +651,81 @@ export async function upsertTransportToPostgres(
   } catch (err: any) {
     console.error("[DB] upsertTransportToPostgres error:", err);
     return { success: false, total: 0, error: err?.message || String(err) };
+  }
+}
+
+/* ============================================================================
+ * AIR / OCEAN FREIGHT (public.freight_jobs + public.freight_imports)
+ * ตารางสร้างด้วย sql/migrations/2026-12-01_freight_jobs.sql
+ * ============================================================================ */
+
+/** null = ไม่มีฐานข้อมูล / ยังไม่ได้รัน migration / อ่านไม่ได้ → ให้ผู้เรียกใช้ไฟล์สำรอง */
+export async function fetchFreightFromPostgres(): Promise<FreightDataset | null> {
+  const p = getDbPool();
+  if (!p) return null;
+  try {
+    const [jobsRes, importRes] = await Promise.all([
+      p.query(`SELECT data FROM public.freight_jobs ORDER BY job_date DESC NULLS LAST, job_no DESC`),
+      p.query(`SELECT imported_at, sources FROM public.freight_imports ORDER BY imported_at DESC LIMIT 1`),
+    ]);
+    const last = importRes.rows[0];
+    return {
+      records: jobsRes.rows.map((r) => r.data as FreightRecord),
+      generatedAt: last ? new Date(last.imported_at).toISOString() : "",
+      sources: last?.sources ?? [],
+    };
+  } catch (err: any) {
+    console.warn("[DB] fetchFreightFromPostgres:", err?.message);
+    return null;
+  }
+}
+
+/**
+ * บันทึกชุดข้อมูล Freight ทั้งชุด (ผู้เรียกส่งชุดที่รวมแล้ว) ภายใน transaction เดียว:
+ * upsert ทุกงาน แล้วเอางานที่ไม่อยู่ในชุดใหม่ออก — ถ้าขั้นใดล้มเหลวจะย้อนกลับทั้งหมด
+ */
+export async function replaceFreightInPostgres(
+  dataset: FreightDataset
+): Promise<{ success: boolean; total: number; error?: string }> {
+  const p = getDbPool();
+  if (!p) return { success: false, total: 0, error: "No DATABASE_URL configured" };
+  if (dataset.records.length === 0) return { success: false, total: 0, error: "ชุดข้อมูลว่าง ไม่บันทึกทับ" };
+  let client: PoolClient | null = null;
+  try {
+    client = await p.connect();
+    await client.query("BEGIN");
+    const CHUNK = 200;
+    for (let i = 0; i < dataset.records.length; i += CHUNK) {
+      const chunk = dataset.records.slice(i, i + CHUNK);
+      const values: unknown[] = [];
+      const rows = chunk.map((r, k) => {
+        const b = k * 6;
+        values.push(r.jobNo, r.mode, r.jobDate || null, r.customer || null, r.status || null, JSON.stringify(r));
+        return `($${b + 1}, $${b + 2}, $${b + 3}::date, $${b + 4}, $${b + 5}, $${b + 6}::jsonb, now())`;
+      });
+      await client.query(
+        `INSERT INTO public.freight_jobs (job_no, mode, job_date, customer, status, data, updated_at)
+         VALUES ${rows.join(",")}
+         ON CONFLICT (job_no) DO UPDATE SET
+           mode = EXCLUDED.mode, job_date = EXCLUDED.job_date, customer = EXCLUDED.customer,
+           status = EXCLUDED.status, data = EXCLUDED.data, updated_at = now()`,
+        values
+      );
+    }
+    await client.query(`DELETE FROM public.freight_jobs WHERE NOT (job_no = ANY($1::text[]))`, [
+      dataset.records.map((r) => r.jobNo),
+    ]);
+    await client.query(`INSERT INTO public.freight_imports (sources, job_count) VALUES ($1::text[], $2)`, [
+      dataset.sources,
+      dataset.records.length,
+    ]);
+    await client.query("COMMIT");
+    return { success: true, total: dataset.records.length };
+  } catch (err: any) {
+    if (client) await client.query("ROLLBACK").catch(() => {});
+    console.error("[DB] replaceFreightInPostgres error:", err);
+    return { success: false, total: 0, error: err?.message || String(err) };
+  } finally {
+    client?.release();
   }
 }
