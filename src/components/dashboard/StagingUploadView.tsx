@@ -2,6 +2,7 @@
 
 import React, { useState, useMemo } from "react";
 import { JobRecord, TransportRecord } from "@/types/dashboard";
+import { fmtDate } from "@/lib/dashboard-helpers";
 import {
   buildUpdatedJob,
   buildNewJob,
@@ -21,6 +22,16 @@ import {
   StagingTransportTable,
 } from "./staging";
 import { AMBIGUOUS_NOTE, buildJobIndex, resolveByKeys } from "@/lib/job-match";
+
+/** เที่ยวรถที่มีในระบบแต่ไม่อยู่ในไฟล์ที่อัปโหลด (จาก /api/uploads → missingTrips) */
+interface MissingTrip {
+  tripNo: string;
+  jobNo: string | null;
+  customer: string;
+  status: string;
+  deliverDate: string | null;
+  hint: string;
+}
 
 export type { StagingRecord, StagingTransportRecord };
 
@@ -67,6 +78,8 @@ export function StagingUploadView({
   const [stagingTransport, setStagingTransport] = useState<
     StagingTransportRecord[] | null
   >(null);
+  // เที่ยวรถที่มีในระบบแต่ไม่อยู่ในไฟล์ที่อัปโหลด (แจ้งให้ตรวจ ไม่ลบอัตโนมัติ)
+  const [missingTrips, setMissingTrips] = useState<MissingTrip[]>([]);
   const [selectedTransportIds, setSelectedTransportIds] = useState<Set<string>>(
     new Set()
   );
@@ -186,6 +199,7 @@ export function StagingUploadView({
   const handleClearAll = () => {
     setStagingData(null);
     setStagingTransport(null);
+    setMissingTrips([]);
     setUploadFile(null);
     setUploadedFilesList([]);
     setUploadProgress(-1);
@@ -204,6 +218,7 @@ export function StagingUploadView({
     setUploadProgress(0);
     setStagingData(null);
     setStagingTransport(null);
+    setMissingTrips([]);
     setUploadSummary(null);
 
     setUploadProgress(1);
@@ -245,13 +260,18 @@ export function StagingUploadView({
         ) {
           onApplyTransportUpload(data.transport, msg);
         }
-        showToast(msg);
+        const stale: MissingTrip[] = Array.isArray(data.missingTrips) ? data.missingTrips : [];
+        showToast(stale.length > 0 ? `${msg} • ⚠ มีเที่ยวรถในระบบที่ไม่อยู่ในไฟล์ ${stale.length} เที่ยว` : msg);
         handleClearAll();
+        // คงแผงเตือนเที่ยวรถที่หายไปไว้ให้ตรวจ แม้บันทึกอัตโนมัติแล้ว
+        setMissingTrips(stale);
         return;
       }
 
       setUploadProgress(4);
       setIsProcessing(false);
+
+      setMissingTrips(Array.isArray(data.missingTrips) ? data.missingTrips : []);
 
       let parsedTransports: StagingTransportRecord[] = [];
       if (Array.isArray(data.transportTrips) && data.transportTrips.length > 0) {
@@ -1328,6 +1348,50 @@ export function StagingUploadView({
           handleSaveEdit={handleSaveEdit}
           handleDeleteRow={handleDeleteRow}
         />
+      )}
+
+      {/* 3a. เที่ยวรถในระบบที่ไม่อยู่ในไฟล์ที่อัปโหลด */}
+      {missingTrips.length > 0 && (
+        <section
+          className="bg-amber-50 border border-amber-200 rounded-xl p-4 shadow-xs"
+          aria-label="เที่ยวรถในระบบที่ไม่อยู่ในไฟล์"
+        >
+          <h3 className="text-[14px] font-bold text-amber-900">
+            ⚠ เที่ยวรถในระบบที่ไม่อยู่ในไฟล์นี้ {missingTrips.length} เที่ยว
+          </h3>
+          <p className="text-[12px] text-amber-800 mt-1">
+            ตรวจเฉพาะเดือนที่ไฟล์ครอบคลุม และไม่นับเที่ยวที่ยกเลิกแล้ว — ระบบไม่ลบหรือแก้เที่ยวเหล่านี้อัตโนมัติ
+            กรุณาตรวจกับระบบ FWD แล้วแก้สถานะเองถ้าจำเป็น
+          </p>
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full text-left text-[12px] border-collapse min-w-[760px]">
+              <thead className="text-amber-900/80">
+                <tr className="border-b border-amber-200">
+                  <th className="py-1.5 pr-3 font-semibold">เลขเที่ยวรถ</th>
+                  <th className="py-1.5 pr-3 font-semibold">Job No</th>
+                  <th className="py-1.5 pr-3 font-semibold">ลูกค้า</th>
+                  <th className="py-1.5 pr-3 font-semibold">สถานะในระบบ</th>
+                  <th className="py-1.5 pr-3 font-semibold">วันส่งมอบ</th>
+                  <th className="py-1.5 font-semibold">ข้อสังเกต</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-amber-100 text-slate-800 tabular-nums">
+                {missingTrips.map((t) => (
+                  <tr key={t.tripNo}>
+                    <td className="py-1.5 pr-3 font-mono font-semibold">{t.tripNo}</td>
+                    <td className="py-1.5 pr-3 font-mono">{t.jobNo || "—"}</td>
+                    <td className="py-1.5 pr-3 max-w-[220px] truncate" title={t.customer}>
+                      {t.customer || "—"}
+                    </td>
+                    <td className="py-1.5 pr-3">{t.status || "—"}</td>
+                    <td className="py-1.5 pr-3">{t.deliverDate ? fmtDate(t.deliverDate) : "—"}</td>
+                    <td className="py-1.5 text-amber-900">{t.hint}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
       )}
 
       {/* 3. STAGING TRANSPORT TABLE */}

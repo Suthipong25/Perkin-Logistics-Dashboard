@@ -579,6 +579,24 @@ function parseTransportRows(rawRows: string[][]) {
   }
   if (headerIdx === -1) return [];
 
+  // ช่วงวันที่ของรายงานจากหัวไฟล์ เช่น "(01/01/2026 - 31/12/2026)" — ใช้ตรวจเที่ยวรถที่หายไปจากไฟล์
+  const dmyToIso = (s: string) => {
+    const m = s.match(/(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);
+    if (!m) return null;
+    const y = m[3].length === 2 ? `20${m[3]}` : m[3];
+    return `${y}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+  };
+  let reportFrom: string | null = null;
+  let reportTo: string | null = null;
+  for (let i = 0; i < headerIdx; i++) {
+    const m = rawRows[i].map((c) => cleanText(c)).join(" ").match(/(\d{1,2}\/\d{1,2}\/\d{4})\s*-\s*(\d{1,2}\/\d{1,2}\/\d{4})/);
+    if (m) {
+      reportFrom = dmyToIso(m[1]);
+      reportTo = dmyToIso(m[2]);
+      break;
+    }
+  }
+
   const todayStr = new Date().toISOString().slice(0, 10);
 
   for (let rIdx = headerIdx + 1; rIdx < rawRows.length; rIdx++) {
@@ -631,6 +649,10 @@ function parseTransportRows(rawRows: string[][]) {
       returnDepot: retTo,
       status,
       pod: "",
+      // ใช้ตรวจเที่ยวที่หายไปจากไฟล์เท่านั้น (ไม่บันทึกลงฐานข้อมูล)
+      bookingDate: dmyToIso(val(1)),
+      reportFrom,
+      reportTo,
     });
   }
   return trips;

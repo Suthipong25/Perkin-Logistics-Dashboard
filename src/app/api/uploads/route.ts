@@ -32,6 +32,7 @@ import {
   buildNewJob,
 } from "@/lib/upload-sync-helpers";
 import { AMBIGUOUS_NOTE, buildJobIndex, resolveByKeys } from "@/lib/job-match";
+import { tripStage } from "@/lib/dashboard-helpers";
 
 export const dynamic = "force-dynamic";
 
@@ -447,6 +448,61 @@ export async function POST(req: NextRequest) {
       const allTransportTrips = Array.from(combinedTripsMap.values());
       const allJobRows = Array.from(combinedJobsMap.values());
 
+      // เที่ยวรถที่มีในระบบแต่ไม่อยู่ในไฟล์ที่อัปโหลด (ให้ตรวจเท่านั้น ไม่ลบอัตโนมัติ)
+      // ตรวจเฉพาะเดือน (จากเลข TSyymm) ที่อยู่ในช่วงวันที่ของรายงานทั้งเดือน — รายงานบางช่วง (เช่นรายสัปดาห์)
+      // จึงไม่ตรวจเดือนที่ครอบคลุมไม่ครบ เพื่อไม่ให้แจ้งเตือนผิด และข้ามเที่ยวที่ยกเลิกแล้ว
+      const tsMonth = (key: string) => {
+        const m = key.match(/^TS(\d{2})(\d{2})/);
+        return m && Number(m[2]) >= 1 && Number(m[2]) <= 12 ? `20${m[1]}-${m[2]}` : null;
+      };
+      let rangeFrom = "";
+      let rangeTo = "";
+      const widen = (from?: string | null, to?: string | null) => {
+        if (from && (!rangeFrom || from < rangeFrom)) rangeFrom = from;
+        if (to && (!rangeTo || to > rangeTo)) rangeTo = to;
+      };
+      const newTripsByJob = new Map<string, string[]>();
+      combinedTripsMap.forEach((t, key) => {
+        // ช่วงจากหัวรายงาน ถ้าไม่มีใช้วันจองต่ำสุด–สูงสุดในไฟล์
+        if (t.reportFrom && t.reportTo) widen(t.reportFrom, t.reportTo);
+        else widen(t.bookingDate, t.bookingDate);
+        const jn = String(t.jobNo || "").trim().toUpperCase();
+        if (jn && !existingTransMap.has(key)) newTripsByJob.set(jn, [...(newTripsByJob.get(jn) || []), key]);
+      });
+      const monthFullyCovered = (ym: string) => {
+        if (!rangeFrom || !rangeTo) return false;
+        const [y, m] = ym.split("-").map(Number);
+        const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+        return rangeFrom <= `${ym}-01` && rangeTo >= `${ym}-${String(lastDay).padStart(2, "0")}`;
+      };
+      const missingTrips =
+        allTransportTrips.length === 0
+          ? []
+          : existingTransport
+              .map((t: any) => ({ t, key: String(t.tripNo || t.transportNo || "").trim().toUpperCase() }))
+              .filter(({ t, key }) => {
+                if (!key || combinedTripsMap.has(key)) return false;
+                const mo = tsMonth(key);
+                if (!mo || !monthFullyCovered(mo)) return false;
+                return tripStage(t) !== "Cancelled";
+              })
+              .map(({ t, key }) => {
+                const jobNo = String(t.jobNo || "").trim();
+                // เสนอว่า "ออกเลขใหม่" เฉพาะเมื่องานเดียวกันมีเที่ยวใหม่ในไฟล์ที่ระบบยังไม่มี
+                const renumbered = jobNo ? newTripsByJob.get(jobNo.toUpperCase()) : undefined;
+                return {
+                  tripNo: key,
+                  jobNo: jobNo || null,
+                  customer: t.customer || "",
+                  status: t.status || "",
+                  deliverDate: t.deliverDate || t.deliver || null,
+                  hint: renumbered
+                    ? `งานนี้มีเที่ยวใหม่ในไฟล์เป็น ${renumbered.join(", ")} (น่าจะออกเลขใหม่)`
+                    : "ไม่พบในไฟล์ — อาจถูกลบหรือยกเลิกในระบบ FWD",
+                };
+              })
+              .sort((a: { tripNo: string }, b: { tripNo: string }) => a.tripNo.localeCompare(b.tripNo));
+
       // If Auto-Apply is requested: save immediately without waiting for preview
       if (autoApply) {
         const actionableJobsToApply: JobRecord[] = [];
@@ -509,6 +565,7 @@ export async function POST(req: NextRequest) {
           totalTransport: freshTransport.length,
           jobs: freshJobs,
           transport: freshTransport,
+          ...(allTransportTrips.length > 0 ? { missingTrips } : {}),
           message:
             `⚡ ซิงค์อัตโนมัติสำเร็จ ${rawFileList.length} ไฟล์! อัปเดตงาน ${actionableJobsToApply.length} รายการ และเที่ยวรถ ${actionableTripsToApply.length} เที่ยวลง Supabase ทันที` +
             (ambiguousCount > 0 ? ` • ข้าม ${ambiguousCount} งานที่เลขซ้ำและระบุแถวไม่ได้` : ""),
@@ -530,6 +587,7 @@ export async function POST(req: NextRequest) {
         totalRows: allJobRows.length,
         rows: allJobRows,
         transportTrips: allTransportTrips,
+        ...(allTransportTrips.length > 0 ? { missingTrips } : {}),
         message: `อ่านข้อมูลสำเร็จ ${rawFileList.length} ไฟล์ (${allJobRows.length} งาน • ${allTransportTrips.length} เที่ยวรถ)`,
       });
     }
