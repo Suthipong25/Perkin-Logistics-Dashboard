@@ -145,9 +145,11 @@ export default function FreightView({ dataset, onDatasetChange, showToast }: Fre
   const filtered = useMemo(() => {
     const list = mode === "all" ? [...baseFiltered] : baseFiltered.filter((r) => r.mode === mode);
     const d = sortDir === "asc" ? 1 : -1;
+    // ลำดับงานจากเลขงาน: yymm + เลขรัน (ไม่สนคำนำหน้า SI/SE/AI/AE) เช่น SI26120004 → "26120004"
+    const seq = (r: FreightRecord) => r.jobNo.slice(2);
     list.sort((a, b) => {
       let va = "", vb = "";
-      if (sortCol === "jobNo") { va = a.jobNo; vb = b.jobNo; }
+      if (sortCol === "jobNo") { va = seq(a); vb = seq(b); }
       else if (sortCol === "eta") { va = a.eta; vb = b.eta; }
       else if (sortCol === "customer") { va = a.customer; vb = b.customer; }
       else { va = a.jobDate; vb = b.jobDate; }
@@ -156,7 +158,8 @@ export default function FreightView({ dataset, onDatasetChange, showToast }: Fre
         if (!vb) return -1;
         return va.localeCompare(vb) * d;
       }
-      return b.jobNo.localeCompare(a.jobNo);
+      // วันเดียวกัน: งานใหม่ (เลขงานมากกว่า) ขึ้นก่อน ทุกประเภท
+      return seq(b).localeCompare(seq(a)) || b.jobNo.localeCompare(a.jobNo);
     });
     return list;
   }, [baseFiltered, mode, sortCol, sortDir]);
