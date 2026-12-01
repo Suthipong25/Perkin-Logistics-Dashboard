@@ -12,6 +12,8 @@
  * ============================================================================
  */
 
+import type { JobRecord } from "@/types/dashboard";
+
 export type FreightMode = "SI" | "SE" | "AI" | "AE";
 
 export const FREIGHT_MODE_META: Record<FreightMode, { label: string; short: string; transport: "air" | "ocean" }> = {
@@ -317,6 +319,66 @@ export function mergeFreight(existing: FreightRecord[], incoming: FreightRecord[
     };
   });
   return [...kept, ...merged];
+}
+
+/** id ของแถวที่แปลงจากงาน Freight (ใช้แยกออกจากงานในทะเบียนชิปเมนท์) */
+export const FREIGHT_ROW_PREFIX = "freight:";
+
+/**
+ * แปลงงาน AIR/OCEAN Freight เป็นรูปแบบ JobRecord (service = "Freight") สำหรับหน้าภาพรวม
+ * สถานะ: Job Complete → Completed, Job Control → In Progress (Control), ไม่ระบุ → Booking
+ */
+export function freightToJobRecord(r: FreightRecord): JobRecord {
+  const st = r.status.toLowerCase();
+  const status: JobRecord["status"] = st.includes("complete") ? "Completed" : st.includes("control") ? "In Progress" : "Booking";
+  const exp = r.mode === "SE" || r.mode === "AE";
+  const primary = exp ? r.etd || r.eta : r.eta || r.etd;
+  const month = (primary || r.jobDate || "").slice(0, 7) || null;
+  return {
+    id: `${FREIGHT_ROW_PREFIX}${r.jobNo}`,
+    jobNo: r.jobNo,
+    service: "Freight",
+    serviceLabel: `Freight · ${FREIGHT_MODE_META[r.mode].label}`,
+    status,
+    statusDetail: r.status || "Job Booking",
+    statusRaw: r.status,
+    customer: r.customer,
+    consignee: r.consignee,
+    bl: r.houseNo,
+    etd: r.etd || null,
+    eta: r.eta || null,
+    jobDate: r.jobDate || null,
+    draftCustoms: false,
+    advanceDoc: false,
+    doReleased: false,
+    customsFiled: false,
+    cleared: false,
+    draftDate: null,
+    customsDate: null,
+    doDate: null,
+    clearDate: null,
+    advanceDate: null,
+    sourceSheet: "freight",
+    sourceRow: 0,
+    nextAction: null,
+    month,
+    year: month ? Number(month.slice(0, 4)) : null,
+    ageDays: r.daysOpen || null,
+    flags: [],
+    mbl: r.masterNo,
+    hbl: r.houseNo,
+  };
+}
+
+/**
+ * รวมงานสำหรับหน้าภาพรวม: งาน Freight (SI/SE/AI/AE) ใช้ข้อมูลจากแท็บ AIR/OCEAN FREIGHT
+ * แถวชิปเมนท์ที่เลขงานซ้ำกับงาน Freight จะถูกตัดออกเพื่อไม่นับซ้ำ (แถว Transport คงไว้)
+ */
+export function mergeFreightIntoJobs(jobs: JobRecord[], freight: FreightRecord[]): JobRecord[] {
+  if (freight.length === 0) return jobs;
+  const ids = new Set(freight.map((r) => r.jobNo.toUpperCase()));
+  const kept = jobs.filter((j) => j.service === "Transport" || !ids.has(String(j.jobNo || "").trim().toUpperCase()));
+  return [...kept, ...freight.map(freightToJobRecord)];
 }
 
 export function teuOf(r: FreightRecord): number {

@@ -39,7 +39,7 @@ import SafetyRecoveryView from "./dashboard/SafetyRecoveryView";
 import JobDrawer from "./dashboard/JobDrawer";
 import { StagingUploadView } from "./dashboard/StagingUploadView";
 import FreightView from "./dashboard/FreightView";
-import type { FreightDataset } from "@/lib/freight-parser";
+import { mergeFreightIntoJobs, type FreightDataset } from "@/lib/freight-parser";
 
 import {
   LayoutDashboard,
@@ -216,6 +216,9 @@ export default function DashboardClient({
   const advPageSize = 50;
 
   // ค้นหา Job Record ที่กำลังเลือกเปิดดูใน Drawer + ดัชนี O(1) สำหรับหน้า Advances
+  // หน้าภาพรวม: หมวด Freight ใช้งาน AIR/OCEAN จากแท็บ AIR/OCEAN FREIGHT (ไม่นับเลขงานซ้ำ)
+  const overviewJobs = useMemo(() => mergeFreightIntoJobs(jobs, freight.records), [jobs, freight]);
+
   const sameNoJobs = useMemo(
     () => (selectedJobNo ? jobs.filter((j) => j.jobNo === selectedJobNo) : []),
     [jobs, selectedJobNo]
@@ -507,7 +510,7 @@ export default function DashboardClient({
             {/* VIEW 1: EXECUTIVE OVERVIEW */}
             {page === "overview" && (
               <OverviewView
-                jobs={jobs}
+                jobs={overviewJobs}
                 transport={transport}
                 monthFilter={monthFilter}
                 setMonthFilter={setMonthFilter}
