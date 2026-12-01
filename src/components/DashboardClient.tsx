@@ -38,6 +38,8 @@ import TransportTable from "./dashboard/TransportTable";
 import SafetyRecoveryView from "./dashboard/SafetyRecoveryView";
 import JobDrawer from "./dashboard/JobDrawer";
 import { StagingUploadView } from "./dashboard/StagingUploadView";
+import FreightView from "./dashboard/FreightView";
+import type { FreightDataset } from "@/lib/freight-parser";
 
 import {
   LayoutDashboard,
@@ -45,6 +47,7 @@ import {
   Truck,
   Wallet,
   UploadCloud,
+  Globe2,
   ShieldCheck,
   Menu,
   Search,
@@ -62,6 +65,7 @@ type PageKey =
   | "jobs"
   | "transport"
   | "advances"
+  | "freight"
   | "upload"
   | "safety";
 
@@ -81,6 +85,10 @@ const PAGE_META: Record<PageKey, { title: string; sub: string }> = {
   advances: {
     title: "บันทึกเงินทดรองจ่าย",
     sub: "ติดตามค่าใช้จ่ายหน้างาน ค่าธรรมเนียมท่าเรือ และรอบเคลียร์บัญชี",
+  },
+  freight: {
+    title: "AIR/OCEAN FREIGHT",
+    sub: "งานขนส่งระหว่างประเทศ SI Ocean Import · SE Ocean Export · AI Air Import · AE Air Export",
   },
   upload: {
     title: "นำเข้าและประมวลผลไฟล์",
@@ -105,6 +113,8 @@ interface DashboardClientProps {
   initialQualityAlerts?: QualityAlertsReport;
   /** ประวัติ Snapshot สำหรับกู้คืน */
   initialSnapshots?: SnapshotManifestEntry[];
+  /** งาน AIR/OCEAN FREIGHT (SI/SE/AI/AE) */
+  initialFreight?: FreightDataset;
   /** หน้าที่ต้องการให้แสดงเป็นหน้าแรก */
   initialPage?: PageKey;
   /** รหัส Job No ที่ต้องการเปิด Drawer ทันที (ถ้ามี) */
@@ -122,6 +132,7 @@ export default function DashboardClient({
   initialAdvances,
   initialQualityAlerts,
   initialSnapshots,
+  initialFreight,
   initialPage = "overview",
   initialJobNo,
   initialEdit = false,
@@ -137,6 +148,9 @@ export default function DashboardClient({
   const [jobs, setJobs] = useState<JobRecord[]>(initialJobs);
   const [transport, setTransport] = useState<TransportRecord[]>(initialTransport);
   const [advances, setAdvances] = useState<AdvanceRecord[]>(initialAdvances);
+  const [freight, setFreight] = useState<FreightDataset>(
+    initialFreight ?? { records: [], generatedAt: "", sources: [] }
+  );
 
   // ข้อมูลด้านความปลอดภัย และข้อผิดพลาดที่ระบบตรวจจับได้
   const [qualityAlerts, setQualityAlerts] = useState<QualityAlertsReport>(
@@ -374,6 +388,7 @@ export default function DashboardClient({
               return (
                 <button
                   key={item.id}
+              { id: "freight", label: "AIR/OCEAN FREIGHT", icon: Globe2 },
                   onClick={() => {
                     setPage(item.id as PageKey);
                     setSidebarOpen(false);
@@ -741,6 +756,11 @@ export default function DashboardClient({
               }}
               onApplyTransportUpload={(updatedTransport, summaryText, keepPage) => {
                 setTransport(updatedTransport);
+          {/* VIEW: AIR/OCEAN FREIGHT */}
+          {page === "freight" && (
+            <FreightView dataset={freight} onDatasetChange={setFreight} showToast={showToast} />
+          )}
+
                 if (!keepPage) setPage("transport");
                 showToast(summaryText);
               }}

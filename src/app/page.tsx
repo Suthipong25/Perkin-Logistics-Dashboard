@@ -5,6 +5,7 @@ import {
   getQuality,
   getQualityAlerts,
   getSnapshots,
+  getFreight,
   ADVANCE_ROWS,
 } from "@/lib/data-store";
 import { fetchAdvancesFromPostgres, fetchJobsFromPostgres, fetchTransportFromPostgres, getDbPool } from "@/lib/db";
@@ -16,6 +17,7 @@ type PageKey =
   | "jobs"
   | "transport"
   | "advances"
+  | "freight"
   | "upload"
   | "safety";
 
@@ -43,12 +45,14 @@ export default async function HomePage({
   const quality = getQuality();
   const qualityAlerts = getQualityAlerts();
   const snapshots = getSnapshots();
+  const freight = getFreight();
 
   const validPages: PageKey[] = [
     "overview",
     "jobs",
     "transport",
     "advances",
+    "freight",
     "upload",
     "safety",
   ];
@@ -65,6 +69,7 @@ export default async function HomePage({
       initialAdvances={advances}
       initialQualityAlerts={qualityAlerts}
       initialSnapshots={snapshots}
+      initialFreight={freight}
       initialPage={initialPage}
       initialJobNo={searchParams?.job}
       initialEdit={searchParams?.edit === "1"}
