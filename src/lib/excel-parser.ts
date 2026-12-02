@@ -21,7 +21,7 @@
  */
 import * as XLSX from "xlsx";
 import { JobRecord } from "@/types/dashboard";
-import { AMBIGUOUS_NOTE, JobIndex, buildJobIndex, resolveJob } from "@/lib/job-match";
+import { AMBIGUOUS_NOTE, JobIndex, buildJobIndex, excludeFreightRowsForShipping, resolveJob } from "@/lib/job-match";
 
 const thaiDecoder = new TextDecoder("windows-874");
 
@@ -882,15 +882,18 @@ function parseSheetRows(
     const rawHbl = cleanText(val(idxHbl));
     const blKey = stripModeSuffix(rawMbl || rawHbl);
 
+    // งาน SH ห้ามรวมเข้าแถวที่ใช้เลข Freight (ดู excludeFreightRowsForShipping)
+    const [blGroup, ...numberGroups] = excludeFreightRowsForShipping(effectiveKey, [
+      blKey && blKey.length >= 6 ? idx.byBl.get(blKey) : undefined,
+      idx.byNo.get(effectiveKey),
+      idx.byJoin.get(effectiveKey),
+      joinNo ? idx.byNo.get(joinNo) : undefined,
+      joinNo ? idx.byJoin.get(joinNo) : undefined,
+    ]);
     const { job: match, ambiguous } = resolveJob(
-      [
-        idx.byNo.get(effectiveKey),
-        idx.byJoin.get(effectiveKey),
-        joinNo ? idx.byNo.get(joinNo) : undefined,
-        joinNo ? idx.byJoin.get(joinNo) : undefined,
-      ],
+      numberGroups,
       { mbl: rawMbl, hbl: rawHbl, invoiceNo: invNo, customer },
-      blKey && blKey.length >= 6 ? idx.byBl.get(blKey) : undefined
+      blGroup
     );
     const actionType = match || ambiguous ? "update" : "new";
     const { isChanged, isDateChanged, isCustomsChanged, isStatusChanged, diffStr, exEtd, exEta, note } = checkJobDiff(

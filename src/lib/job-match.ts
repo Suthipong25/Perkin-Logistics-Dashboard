@@ -87,6 +87,20 @@ export function resolveJob(
   return pickJobRow(chosen, hints);
 }
 
+const FREIGHT_NO = /^(SI|SE|AI|AE)\d{8}$/;
+
+/**
+ * งานชิปปิ้ง (เลขขึ้นต้น SH) ห้ามไปจับคู่กับแถวที่ใช้เลขงาน Freight (SI/SE/AI/AE) ผ่านเลข Join
+ * เช่น SHSI26110112 (Join SI26100007) ต้องเป็นงานของตัวเอง ไม่ใช่รวมเข้าแถว SI26100007
+ */
+export function excludeFreightRowsForShipping(
+  incomingKey: string | null | undefined,
+  groups: Array<JobRecord[] | undefined>
+): Array<JobRecord[] | undefined> {
+  if (!/^SH/i.test(cleanJobKey(incomingKey))) return groups;
+  return groups.map((g) => g?.filter((j) => !FREIGHT_NO.test(cleanJobKey(j.jobNo))));
+}
+
 /** จับคู่ด้วยเลขงาน แล้วตามด้วยเลข Join */
 export function resolveByKeys(
   index: JobIndex,
@@ -98,5 +112,5 @@ export function resolveByKeys(
     .map(cleanJobKey)
     .filter(Boolean)
     .flatMap((k) => [index.byNo.get(k), index.byJoin.get(k)]);
-  return resolveJob(groups, hints);
+  return resolveJob(excludeFreightRowsForShipping(jobNo, groups), hints);
 }
