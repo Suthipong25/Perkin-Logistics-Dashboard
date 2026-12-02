@@ -729,3 +729,76 @@ export async function replaceFreightInPostgres(
     client?.release();
   }
 }
+
+/* ============================================================================
+ * เงินทดรองจ่าย (public.advances) — บันทึกจากรายงาน ADVANCE REPORT
+ * ============================================================================ */
+const ADVANCE_COLUMNS: Array<[string, (r: AdvanceRecord) => unknown]> = [
+  ["adv_no", (r) => r.advNo],
+  ["job_no", (r) => r.jobNo],
+  ["join_no", (r) => r.joinNo || ""],
+  ["obl", (r) => r.obl || ""],
+  ["hbl", (r) => r.hbl || ""],
+  ["customer", (r) => r.customer],
+  ["pay_to", (r) => r.payTo],
+  ["branch", (r) => r.branch],
+  ["adv_date", (r) => r.advDate || null],
+  ["amount", (r) => r.amount],
+  ["company_receipt", (r) => r.companyReceipt || 0],
+  ["customer_receipt", (r) => r.customerReceipt || 0],
+  ["no_receipt", (r) => r.noReceipt || 0],
+  ["cleared", (r) => r.cleared],
+  ["diff", (r) => r.diff || 0],
+  ["clear_no", (r) => r.clearNo || ""],
+  ["clear_date", (r) => r.clearDate || null],
+  ["rec_pay_doc_no", (r) => r.recPayDocNo || ""],
+  ["status_raw", (r) => r.statusRaw || ""],
+  ["batch_adv_no", (r) => r.batchAdvNo || ""],
+  ["batch_adv_status", (r) => r.batchAdvStatus || ""],
+  ["shipping", (r) => r.shipping],
+  ["age_days", (r) => r.ageDays],
+  ["state", (r) => r.state],
+  ["note", (r) => r.note],
+];
+
+/** เพิ่ม/อัปเดตตามเลข AV ใน transaction เดียว ไม่ลบรายการใด และไม่ทับรายการที่เคลียร์แล้วด้วยข้อมูลที่ไม่มี Clear No */
+export async function upsertAdvancesToPostgres(
+  records: AdvanceRecord[]
+): Promise<{ success: boolean; total: number; error?: string }> {
+  if (records.length === 0) return { success: true, total: 0 };
+  const p = getDbPool();
+  if (!p) return { success: false, total: 0, error: "No DATABASE_URL configured" };
+  let client: PoolClient | null = null;
+  try {
+    client = await p.connect();
+    await client.query("BEGIN");
+    const names = ADVANCE_COLUMNS.map(([n]) => n);
+    const updates = names.filter((n) => n !== "adv_no").map((n) => `${n} = EXCLUDED.${n}`).join(", ");
+    let total = 0;
+    for (let i = 0; i < records.length; i += 200) {
+      const values: unknown[] = [];
+      const rows = records.slice(i, i + 200).map(
+        (r) =>
+          `(${ADVANCE_COLUMNS.map(([, get]) => {
+            values.push(get(r));
+            return `$${values.length}`;
+          }).join(", ")})`
+      );
+      const res = await client.query(
+        `INSERT INTO public.advances AS a (${names.join(", ")}) VALUES ${rows.join(", ")}
+         ON CONFLICT (adv_no) DO UPDATE SET ${updates}, updated_at = now()
+         WHERE COALESCE(a.clear_no, '') IN ('', '-', '—') OR EXCLUDED.clear_no <> ''`,
+        values
+      );
+      total += res.rowCount || 0;
+    }
+    await client.query("COMMIT");
+    return { success: true, total };
+  } catch (err: any) {
+    if (client) await client.query("ROLLBACK").catch(() => {});
+    console.error("[DB] upsertAdvancesToPostgres error:", err);
+    return { success: false, total: 0, error: err?.message || String(err) };
+  } finally {
+    client?.release();
+  }
+}

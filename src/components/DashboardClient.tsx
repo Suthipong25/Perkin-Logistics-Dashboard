@@ -39,6 +39,8 @@ import SafetyRecoveryView from "./dashboard/SafetyRecoveryView";
 import JobDrawer from "./dashboard/JobDrawer";
 import { StagingUploadView } from "./dashboard/StagingUploadView";
 import FreightView from "./dashboard/FreightView";
+import AdvanceImport from "./dashboard/AdvanceImport";
+import { withAdvanceState } from "@/lib/advance-parser";
 import { mergeFreightIntoJobs, withoutFreightJobs, type FreightDataset } from "@/lib/freight-parser";
 
 import {
@@ -228,33 +230,27 @@ export default function DashboardClient({
   const selectedJob =
     sameNoJobs.find((j) => selectedJobId && j.id === selectedJobId) || sameNoJobs[0] || null;
 
-  const { jobNoSet, completedJobNoSet } = useMemo(() => {
-    const allSet = new Set<string>();
-    const doneSet = new Set<string>();
-    for (const j of jobs) {
-      if (j.jobNo) {
-        allSet.add(j.jobNo);
-        if (j.status === "Completed" || j.cleared) doneSet.add(j.jobNo);
-      }
+  const jobNoSet = useMemo(() => new Set(jobs.map((j) => j.jobNo).filter(Boolean)), [jobs]);
+
+  // เคลียร์แล้ว = มี Clear No เท่านั้น (งานปิดแล้วแต่เงินยังไม่เคลียร์ ต้องยังเห็นอยู่)
+  const advanceRows = useMemo(() => advances.map((r) => withAdvanceState(r)), [advances]);
+
+  const advSummary = useMemo(() => {
+    const sum = { all: advanceRows.length, uncleared: 0, overdue: 0, cleared: 0 };
+    for (const r of advanceRows) {
+      if (r.state === "cleared") sum.cleared += 1;
+      else sum.uncleared += 1;
+      if (r.state === "overdue") sum.overdue += 1;
     }
-    return { jobNoSet: allSet, completedJobNoSet: doneSet };
-  }, [jobs]);
+    return sum;
+  }, [advanceRows]);
 
   const filteredAdvances = useMemo(() => {
     const trimmed = advQ.trim().toLowerCase();
     const compactLow = trimmed.replace(/\s+/g, "");
-    return advances
-      .map((r) => {
-        const isJobCleared =
-          r.state === "cleared" ||
-          Boolean(r.clearNo && r.clearNo !== "—") ||
-          completedJobNoSet.has(r.jobNo);
-        return isJobCleared
-          ? { ...r, state: "cleared" as const, cleared: r.cleared ?? r.amount, ageDays: 0 }
-          : r;
-      })
+    return advanceRows
       .filter((r) => {
-        if (advState !== "all" && r.state !== advState) return false;
+        if (advState === "uncleared" ? r.state === "cleared" : advState !== "all" && r.state !== advState) return false;
         if (trimmed) {
           return [
             r.advNo, r.jobNo, r.joinNo, r.obl, r.hbl,
@@ -269,7 +265,7 @@ export default function DashboardClient({
       .sort((a, b) =>
         advSortDir === "desc" ? b.advNo.localeCompare(a.advNo) : a.advNo.localeCompare(b.advNo)
       );
-  }, [advances, completedJobNoSet, advState, advQ, advSortDir]);
+  }, [advanceRows, advState, advQ, advSortDir]);
 
   /* ==========================================================================
    * 4. KEYBOARD SHORTCUTS
@@ -551,6 +547,34 @@ export default function DashboardClient({
             const pagedAdv = filteredAdvances.slice((safeAdvPage - 1) * advPageSize, safeAdvPage * advPageSize);
 
             return (
+              <div className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {(
+                  [
+                    ["uncleared", "ยังไม่เคลียร์", "text-[#b45309]"],
+                    ["overdue", "ยังไม่เคลียร์ เกิน 5 วัน", "text-[#c9252d]"],
+                    ["cleared", "เคลียร์แล้ว", "text-[#0d7a5f]"],
+                  ] as const
+                ).map(([k, label, color]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    aria-pressed={advState === k}
+                    onClick={() => {
+                      setAdvState(k);
+                      setAdvPage(1);
+                    }}
+                    className={`text-left bg-white rounded-[12px] border px-4 py-3.5 shadow-xs cursor-pointer hover:border-[#073766] ${
+                      advState === k ? "border-[#073766] ring-1 ring-[#073766]" : "border-[#dce2e8]"
+                    }`}
+                  >
+                    <span className="block text-[12px] font-semibold text-[#526275]">{label}</span>
+                    <span className={`block mt-1 text-[22px] font-bold tabular-nums ${color}`}>
+                      {fmtNum(advSummary[k])} <span className="text-[13px] font-medium">รายการ</span>
+                    </span>
+                  </button>
+                ))}
+              </div>
               <section className="bg-white rounded-[12px] border border-[#dce2e8] shadow-xs overflow-hidden">
                 <div className="p-4 border-b border-[#dce2e8] flex flex-wrap items-center justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-3">
@@ -569,12 +593,14 @@ export default function DashboardClient({
                       />
                     </div>
                     <div className="inline-flex rounded-[6px] border border-[#c5cfd9] overflow-hidden text-[12.5px] font-medium">
-                      {[
-                        ["all", "ทั้งหมด"],
-                        ["overdue", "เกินกำหนด (>5 วัน)"],
-                        ["pending", "รอเคลียร์"],
-                        ["cleared", "เคลียร์แล้ว"],
-                      ].map(([k, label]) => (
+                      {(
+                        [
+                          ["all", "ทั้งหมด"],
+                          ["uncleared", "ยังไม่เคลียร์"],
+                          ["overdue", "เกิน 5 วัน"],
+                          ["cleared", "เคลียร์แล้ว"],
+                        ] as const
+                      ).map(([k, label]) => (
                         <button
                           key={k}
                           onClick={() => {
@@ -587,15 +613,16 @@ export default function DashboardClient({
                               : "bg-white text-[#526275] hover:bg-slate-50"
                           }`}
                         >
-                          {label}
+                          {label} <span className="tabular-nums opacity-70">{fmtNum(advSummary[k])}</span>
                         </button>
                       ))}
                     </div>
+                    <span className="text-xs font-medium text-slate-500">
+                      พบ <strong className="text-slate-900 font-bold tabular-nums">{fmtNum(filteredAdvances.length)}</strong> รายการ
+                    </span>
                   </div>
 
-                  <span className="text-xs font-medium text-slate-500">
-                    พบ <strong className="text-slate-900 font-bold tabular-nums">{fmtNum(filteredAdvances.length)}</strong> รายการ
-                  </span>
+                  <AdvanceImport onImported={setAdvances} showToast={showToast} />
                 </div>
 
                 <div className="overflow-x-auto">
@@ -618,17 +645,22 @@ export default function DashboardClient({
                         <th className="py-3.5 px-4">ผู้รับเงิน / Shipping (Pay To)</th>
                         <th className="py-3.5 px-4">ลูกค้า (Customer)</th>
                         <th className="py-3.5 px-3">วันที่เบิก</th>
-                        <th className="py-3.5 px-3 text-right">ยอดเบิก (Advance)</th>
-                        <th className="py-3.5 px-3 text-right">ยอดเคลียร์ (Clear)</th>
-                        <th className="py-3.5 px-3 text-right">ส่วนต่าง (DIFF)</th>
                         <th className="py-3.5 px-3">Clear No / วันที่เคลียร์</th>
                         <th className="py-3.5 px-3">RV/AV &amp; Batch</th>
                         <th className="py-3.5 px-3">สถานะ</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#dce2e8] text-[13px] tabular-nums">
+                      {pagedAdv.length === 0 && (
+                        <tr>
+                          <td colSpan={8} className="py-12 px-4 text-center text-[#526275]">
+                            {!advQ.trim() && advSummary.uncleared === 0 && (advState === "uncleared" || advState === "overdue")
+                              ? "ยังไม่มีรายการที่ยังไม่เคลียร์ในระบบ — อัปโหลด Advance Report ที่ออกแบบรวมทุกสถานะ เพื่อให้รายการเหล่านี้ขึ้น"
+                              : "ไม่พบรายการที่ตรงกับเงื่อนไข"}
+                          </td>
+                        </tr>
+                      )}
                       {pagedAdv.map((r) => {
-                        const diffVal = r.diff !== undefined ? r.diff : (r.amount || 0) - (r.cleared ?? 0);
                         return (
                           <tr
                             key={r.advNo}
@@ -679,19 +711,6 @@ export default function DashboardClient({
                             </td>
                             <td className="py-3 px-3 num text-[#526275] whitespace-nowrap">
                               {fmtDate(r.advDate)}
-                            </td>
-                            <td className="py-3 px-3 text-right num font-bold text-[#102238] whitespace-nowrap">
-                              ฿{(r.amount || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                            </td>
-                            <td className="py-3 px-3 text-right num font-semibold text-[#0d7a5f] whitespace-nowrap">
-                              ฿{(r.cleared ?? 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                            </td>
-                            <td className={`py-3 px-3 text-right num font-mono font-semibold whitespace-nowrap ${
-                              diffVal < 0 ? "text-[#c9252d]" : diffVal > 0 ? "text-[#0284c7]" : "text-slate-400"
-                            }`}>
-                              {diffVal === 0
-                                ? "0.00"
-                                : `${diffVal > 0 ? "+" : ""}${diffVal.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
                             </td>
                             <td className="py-3 px-3 font-mono text-xs text-[#102238] whitespace-nowrap">
                               <div className="font-semibold">{r.clearNo}</div>
@@ -758,6 +777,7 @@ export default function DashboardClient({
                   </div>
                 </div>
               </section>
+              </div>
             );
           })()}
 
