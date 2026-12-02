@@ -783,6 +783,7 @@ function parseSheetRows(
   const idxCommodity = getColIdx(["COMMODITY"]);
   const idxRef = getColIdx(["REFERENCE NO", "REFERANCE NO", "REF NO"]);
   const idxClear = getColIdx(["CLEAR DATE"]);
+  const idxJobDate = getColIdx(["JOB DATE"]);
 
   const allHeadersStr = headerCols.join(" ");
   const sheetUpper = sheetName.toUpperCase();
@@ -829,6 +830,7 @@ function parseSheetRows(
 
     const stRaw = val(idxStatus);
     const clearIso = excelDateToIso(val(idxClear));
+    const jobDateIso = excelDateToIso(val(idxJobDate));
     const o409Val = val(idxO409);
     const o309Val = val(idxO309);
     const o209Val = val(idxO209);
@@ -932,6 +934,7 @@ function parseSheetRows(
       statusRaw: stRaw || parsedStatusDetail,
       hasExplicitStatus,
       clearDate: clearIso,
+      jobDate: jobDateIso,
       customsStatus: customsSt,
       etd: etdIso,
       eta: etaIso,

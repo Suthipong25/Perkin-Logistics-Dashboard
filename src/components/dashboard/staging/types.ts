@@ -241,10 +241,16 @@ export function buildNewJob(stg: any, currentTotalJobs: number): JobRecord {
       : "SEA Import"
   ) as JobRecord["service"];
 
-  const finalDate = isExp
-    ? stg.etd || stg.submitDate || stg.eta
-    : stg.eta || stg.submitDate || stg.etd;
-  const opMonth = finalDate ? finalDate.slice(0, 7) : "2026-11";
+  // วันอ้างอิง: ขาออก ETD / ขาเข้า ETA → วันยื่น → วันเปิดงาน (JOB DATE ในรายงาน Booking List)
+  const finalDate =
+    (isExp ? stg.etd || stg.submitDate || stg.eta : stg.eta || stg.submitDate || stg.etd) || stg.jobDate || null;
+  // ไม่มีวันที่เลย: ใช้ yymm จากเลขงาน (SHSI2611xxxx → 2026-11) แทนการเดาเดือน
+  const noMonth = String(stg.jobNo || "").match(/^[A-Z]+(\d{2})(\d{2})/i);
+  const opMonth = finalDate
+    ? finalDate.slice(0, 7)
+    : noMonth && +noMonth[2] >= 1 && +noMonth[2] <= 12
+    ? `20${noMonth[1]}-${noMonth[2]}`
+    : "2026-11";
   const resolvedStatus = (
     stg.hasExplicitStatus && stg.status
       ? stg.status
