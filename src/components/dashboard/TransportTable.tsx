@@ -16,9 +16,10 @@
  */
 
 import React, { useState, useMemo, useRef, useEffect } from "react";
-import { Search, ArrowUp, ArrowDown, ArrowUpDown, ChevronDown, Check, X } from "lucide-react";
+import { Search, ChevronDown, Check, X } from "lucide-react";
+import ColumnFilter, { FilterDateRange, FilterOptions, FilterText } from "./ColumnFilter";
 import { TransportRecord } from "@/types/dashboard";
-import { fmtNum, classifyContainer, MONTH_FILTER_OPTIONS } from "@/lib/dashboard-helpers";
+import { fmtNum, classifyContainer, MONTH_FILTER_OPTIONS, tripStage } from "@/lib/dashboard-helpers";
 
 /**
  * แยกองค์ประกอบรหัสเที่ยวรถ เช่น "TS26110012" -> { year: 26, month: 11, seq: 12 }
@@ -50,15 +51,11 @@ function getTripMonth(r: TransportRecord): string | null {
   return null;
 }
 
-/**
- * ลำดับความสำคัญของสถานะเที่ยวรถสำหรับจัดเรียง: กำลังวิ่ง (1) -> ส่งมอบแล้ว (2) -> ยกเลิก (3)
- */
-function statusRank(status: string | undefined): number {
-  const s = String(status || "").toLowerCase();
-  if (s.includes("ยกเลิก") || s.includes("cancel")) return 3;
-  if (s.includes("ส่งมอบ") || s.includes("เสร็จ") || s.includes("complete")) return 2;
-  return 1;
-}
+const TRIP_STATUS = [
+  { key: "Control", label: "กำลังวิ่ง" },
+  { key: "Completed", label: "ส่งมอบแล้ว" },
+  { key: "Cancelled", label: "ยกเลิก" },
+];
 
 /* ============================================================================
  * PROPS INTERFACE
@@ -89,19 +86,29 @@ export default function TransportTable({
   const [transPage, setTransPage] = useState(1);
   // ขนาดต่อหน้า (-1 หมายถึงแสดงทั้งหมด)
   const [transPageSize, setTransPageSize] = useState<number>(25);
-  // คอลัมน์และทิศทางการเรียงลำดับ ("tsNo" | "status" | "deliverDate" | "customer", "desc" = ใหม่ไปเก่า ค่าเริ่มต้น)
-  const [sortCol, setSortCol] = useState<"tsNo" | "status" | "deliverDate" | "customer">("tsNo");
+  // ตัวกรองจากหัวคอลัมน์: รหัสเที่ยวรถ, สถานะ, ช่วงวันที่ส่งมอบ
+  const [tsFilter, setTsFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState<string[]>([]);
+  const [deliver, setDeliver] = useState({ from: "", to: "" });
+  // การเรียงลำดับ เลือกจากช่อง "เรียงตาม" (หัวคอลัมน์ใช้กรอง)
+  const [sortCol, setSortCol] = useState<"tsNo" | "deliverDate" | "customer">("tsNo");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
 
   const hasActiveFilters =
     Boolean(transQ.trim()) ||
     transBucket !== "all" ||
-    selectedMonths.length > 0;
+    selectedMonths.length > 0 ||
+    Boolean(tsFilter.trim()) ||
+    statusFilter.length > 0 ||
+    Boolean(deliver.from || deliver.to);
 
   const clearAllFilters = () => {
     setTransQ("");
     setTransBucket("all");
     setSelectedMonths([]);
+    setTsFilter("");
+    setStatusFilter([]);
+    setDeliver({ from: "", to: "" });
     setTransPage(1);
   };
 
@@ -130,16 +137,6 @@ export default function TransportTable({
     setTransPage(1);
   };
 
-  const handleSort = (col: "tsNo" | "status" | "deliverDate") => {
-    if (sortCol === col) {
-      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
-    } else {
-      setSortCol(col);
-      setSortDir(col === "status" ? "asc" : "desc");
-    }
-    setTransPage(1);
-  };
-
   const monthOptions = useMemo(() => {
     let baseList = transport;
     if (transBucket !== "all") {
@@ -161,13 +158,23 @@ export default function TransportTable({
    * 2. FILTERED TRANSPORT RECORDS (MEMOIZED)
    * กรองข้อมูลเที่ยวรถตามเดือน แท็บขนาดตู้ และคำค้นหา พร้อมเรียงลำดับตามคอลัมน์ที่เลือก
    * ========================================================================== */
-  const filteredTransport = useMemo(() => {
+  // ทุกตัวกรองยกเว้นสถานะ (ใช้นับจำนวนในตัวกรองสถานะด้วย)
+  const beforeStatus = useMemo(() => {
     const trimmedQ = transQ.trim();
     const low = trimmedQ.toLowerCase();
     const compactLow = low.replace(/\s+/g, "");
     const mSet = selectedMonths.length > 0 ? new Set(selectedMonths) : null;
 
-    const list = transport.filter((r) => {
+    const tsKey = tsFilter.replace(/\s+/g, "").toUpperCase();
+
+    return transport.filter((r) => {
+      // ตัวกรองหัวคอลัมน์: รหัสเที่ยวรถ และช่วงวันที่ส่งมอบ
+      if (tsKey && !String(r.transportNo || r.tripNo || "").toUpperCase().includes(tsKey)) return false;
+      if (deliver.from || deliver.to) {
+        const d = String(r.deliver || r.deliverDate || "").slice(0, 10);
+        if (!d || (deliver.from && d < deliver.from) || (deliver.to && d > deliver.to)) return false;
+      }
+
       // 2.0 กรองตามเดือน
       if (mSet && !mSet.has(getTripMonth(r) || "")) return false;
 
@@ -206,6 +213,16 @@ export default function TransportTable({
       }
       return true;
     });
+  }, [transport, selectedMonths, transBucket, transQ, tsFilter, deliver]);
+
+  const statusOptions = useMemo(
+    () => TRIP_STATUS.map((s) => ({ ...s, count: beforeStatus.filter((r) => tripStage(r) === s.key).length })),
+    [beforeStatus]
+  );
+
+  const filteredTransport = useMemo(() => {
+    const list =
+      statusFilter.length > 0 ? beforeStatus.filter((r) => statusFilter.includes(tripStage(r))) : [...beforeStatus];
 
     const dir = sortDir === "asc" ? 1 : -1;
     const compareTripNo = (a: TransportRecord, b: TransportRecord, d: number) => {
@@ -218,12 +235,6 @@ export default function TransportTable({
     };
 
     list.sort((a, b) => {
-      if (sortCol === "status") {
-        const ra = statusRank(a.status);
-        const rb = statusRank(b.status);
-        if (ra !== rb) return (ra - rb) * dir;
-        return compareTripNo(a, b, -1);
-      }
       if (sortCol === "deliverDate") {
         const da = String(a.deliver || a.deliverDate || "").trim();
         const db = String(b.deliver || b.deliverDate || "").trim();
@@ -248,7 +259,7 @@ export default function TransportTable({
     });
 
     return list;
-  }, [transport, selectedMonths, transBucket, transQ, sortCol, sortDir]);
+  }, [beforeStatus, statusFilter, sortCol, sortDir]);
 
   // คำนวณจำนวนหน้าทั้งหมด
   const transTotalPages =
@@ -459,7 +470,7 @@ export default function TransportTable({
               value={`${sortCol}_${sortDir}`}
               onChange={(e) => {
                 const [col, dir] = e.target.value.split("_") as [
-                  "tsNo" | "status" | "deliverDate" | "customer",
+                  "tsNo" | "deliverDate" | "customer",
                   "asc" | "desc"
                 ];
                 setSortCol(col);
@@ -473,14 +484,6 @@ export default function TransportTable({
               <option value="customer_asc">ชื่อลูกค้า (A-Z / ก-ฮ)</option>
               <option value="deliverDate_desc">วันที่ส่งมอบล่าสุดก่อน</option>
               <option value="deliverDate_asc">วันที่ส่งมอบเก่าสุดก่อน</option>
-              {sortCol === "status" && (
-                <option value={`status_${sortDir}`}>
-                  สถานะ ({sortDir === "asc" ? "กำลังวิ่ง → ยกเลิก" : "ยกเลิก → กำลังวิ่ง"})
-                </option>
-              )}
-              {sortCol === "customer" && sortDir === "desc" && (
-                <option value="customer_desc">ชื่อลูกค้า (Z-A / ฮ-ก)</option>
-              )}
             </select>
           </div>
 
@@ -498,75 +501,77 @@ export default function TransportTable({
           <thead>
             <tr className="bg-[#f4f2ee] border-b border-slate-200 text-[12px] font-bold text-slate-700 whitespace-nowrap">
               <th className="py-3.5 px-4">
-                <button
-                  type="button"
-                  onClick={() => handleSort("tsNo")}
-                  title="คลิกเพื่อเรียงตามรหัสเที่ยวรถ (ใหม่ไปเก่า / เก่าไปใหม่)"
-                  className="inline-flex items-center gap-1.5 text-slate-800 hover:text-[#ea580c] cursor-pointer select-none"
+                <ColumnFilter
+                  label="รหัสเที่ยวรถ (TS NO)"
+                  active={Boolean(tsFilter.trim())}
+                  onClear={() => {
+                    setTsFilter("");
+                    setTransPage(1);
+                  }}
                 >
-                  <span>รหัสเที่ยวรถ (TS NO)</span>
-                  {sortCol === "tsNo" ? (
-                    <>
-                      <span className="text-[10.5px] font-semibold px-1.5 py-0.5 rounded bg-[#fff7ed] text-[#c2410c] border border-[#fed7aa]">
-                        {sortDir === "desc" ? "ใหม่→เก่า" : "เก่า→ใหม่"}
-                      </span>
-                      {sortDir === "asc" ? (
-                        <ArrowUp className="w-3.5 h-3.5 text-[#ea580c]" />
-                      ) : (
-                        <ArrowDown className="w-3.5 h-3.5 text-[#ea580c]" />
-                      )}
-                    </>
-                  ) : (
-                    <ArrowUpDown className="w-3.5 h-3.5 text-slate-400" />
-                  )}
-                </button>
+                  <FilterText
+                    value={tsFilter}
+                    onChange={(v) => {
+                      setTsFilter(v);
+                      setTransPage(1);
+                    }}
+                    placeholder="รหัสเที่ยวรถ เช่น TS2611"
+                  />
+                </ColumnFilter>
               </th>
               <th className="py-3.5 px-3">Job No ที่ผูก</th>
               <th className="py-3.5 px-4">ลูกค้า & เส้นทาง (Customer & Route)</th>
               <th className="py-3.5 px-3">ประเภทตู้ / รถ</th>
               <th className="py-3.5 px-3">ผู้ให้บริการ / คนขับ / ทะเบียน</th>
               <th className="py-3.5 px-3">
-                <button
-                  type="button"
-                  onClick={() => handleSort("status")}
-                  title="คลิกเพื่อเรียงตามสถานะ (กำลังวิ่ง ➔ ส่งมอบแล้ว ➔ ยกเลิก)"
-                  className="inline-flex items-center gap-1.5 text-slate-800 hover:text-[#ea580c] cursor-pointer select-none"
+                <ColumnFilter
+                  label="สถานะ"
+                  active={statusFilter.length > 0}
+                  onClear={() => {
+                    setStatusFilter([]);
+                    setTransPage(1);
+                  }}
                 >
-                  <span>สถานะ</span>
-                  {sortCol === "status" ? (
-                    sortDir === "asc" ? (
-                      <ArrowUp className="w-3.5 h-3.5 text-[#ea580c]" />
-                    ) : (
-                      <ArrowDown className="w-3.5 h-3.5 text-[#ea580c]" />
-                    )
-                  ) : (
-                    <ArrowUpDown className="w-3.5 h-3.5 text-slate-400" />
-                  )}
-                </button>
+                  <FilterOptions
+                    options={statusOptions}
+                    selected={statusFilter}
+                    onToggle={(k) => {
+                      setStatusFilter((p) => (p.includes(k) ? p.filter((x) => x !== k) : [...p, k]));
+                      setTransPage(1);
+                    }}
+                  />
+                </ColumnFilter>
               </th>
               <th className="py-3.5 px-3">
-                <button
-                  type="button"
-                  onClick={() => handleSort("deliverDate")}
-                  title="คลิกเพื่อเรียงตามวันที่ส่งมอบ (ล่าสุดไปเก่าสุด / เก่าสุดไปล่าสุด)"
-                  className="inline-flex items-center gap-1.5 text-slate-800 hover:text-[#ea580c] cursor-pointer select-none"
+                <ColumnFilter
+                  label="วันที่ส่งมอบ (Delivery)"
+                  active={Boolean(deliver.from || deliver.to)}
+                  onClear={() => {
+                    setDeliver({ from: "", to: "" });
+                    setTransPage(1);
+                  }}
                 >
-                  <span>วันที่ส่งมอบ (Delivery)</span>
-                  {sortCol === "deliverDate" ? (
-                    sortDir === "asc" ? (
-                      <ArrowUp className="w-3.5 h-3.5 text-[#ea580c]" />
-                    ) : (
-                      <ArrowDown className="w-3.5 h-3.5 text-[#ea580c]" />
-                    )
-                  ) : (
-                    <ArrowUpDown className="w-3.5 h-3.5 text-slate-400" />
-                  )}
-                </button>
+                  <FilterDateRange
+                    from={deliver.from}
+                    to={deliver.to}
+                    onChange={(from, to) => {
+                      setDeliver({ from, to });
+                      setTransPage(1);
+                    }}
+                  />
+                </ColumnFilter>
               </th>
               <th className="py-3.5 px-4">POD / สถานะเอกสาร</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 text-[13px] tabular-nums">
+            {filteredTransport.length === 0 && (
+              <tr>
+                <td colSpan={8} className="py-12 px-4 text-center text-slate-500">
+                  ไม่พบเที่ยวรถที่ตรงกับตัวกรอง
+                </td>
+              </tr>
+            )}
             {pagedTransport.map((r, idx) => (
               <tr
                 key={`${r.transportNo || r.tripNo}-${idx}`}

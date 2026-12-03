@@ -33,7 +33,8 @@ import {
   classifyJob,
   parseUpdateStatus,
 } from "@/lib/dashboard-helpers";
-import { Search, Layers, Plane, Ship, X, ChevronDown, Check, ArrowUpDown, ArrowUp, ArrowDown } from "lucide-react";
+import { Search, Layers, Plane, Ship, X, ChevronDown, Check } from "lucide-react";
+import ColumnFilter, { FilterOptions, FilterText } from "./ColumnFilter";
 
 /**
  * ลำดับกลุ่มหมวดงานตามที่ผู้ใช้งานกำหนด: SHAI -> SHSE -> SHSI -> SHAE -> อื่นๆ
@@ -223,25 +224,18 @@ export default function JobsTable({
   const [customsFilter, setCustomsFilter] = useState<string>(initialCustomsFilter);
   // เฉพาะงานที่เลยกำหนด ETD หรือไม่
   const [overdueOnly, setOverdueOnly] = useState(initialOverdueOnly);
-  // คอลัมน์และทิศทางการเรียงลำดับ ("jobNo" | "service" | "customer" | "status" | "etd", "desc" = ใหม่ไปเก่า ค่าเริ่มต้น)
-  const [sortCol, setSortCol] = useState<"jobNo" | "service" | "customer" | "status" | "etd">("jobNo");
+  // กรองเฉพาะคอลัมน์ Job No (เลขงานหรือเลข Join)
+  const [jobNoFilter, setJobNoFilter] = useState("");
+  // การเรียงลำดับ เลือกจากช่อง "เรียงตาม" (หัวคอลัมน์ใช้กรอง)
+  const [sortCol, setSortCol] = useState<"jobNo" | "customer" | "etd">("jobNo");
   const [jobSortDir, setJobSortDir] = useState<"asc" | "desc">("desc");
   // หน้าปัจจุบัน
   const [pageNum, setPageNum] = useState(1);
   const pageSize = 25;
 
-  const handleSort = (col: "jobNo" | "service" | "customer" | "status" | "etd") => {
-    if (sortCol === col) {
-      setJobSortDir((d) => (d === "asc" ? "desc" : "asc"));
-    } else {
-      setSortCol(col);
-      setJobSortDir(col === "jobNo" || col === "etd" ? "desc" : "asc");
-    }
-    setPageNum(1);
-  };
-
   const hasActiveFilters =
     Boolean(q.trim()) ||
+    Boolean(jobNoFilter.trim()) ||
     serviceFilter !== "all" ||
     selectedMonths.length > 0 ||
     selectedCustomers.length > 0 ||
@@ -251,6 +245,7 @@ export default function JobsTable({
 
   const clearAllFilters = () => {
     setQ("");
+    setJobNoFilter("");
     setServiceFilter("all");
     setSelectedMonths([]);
     setMonthFilter("all");
@@ -313,6 +308,17 @@ export default function JobsTable({
       .map(([name, count]) => ({ name, count }))
       .sort((a, b) => a.name.localeCompare(b.name, "th"));
   }, [jobs, serviceFilter]);
+
+  // จำนวนงานต่อบริการ (ตามเดือนที่เลือก) สำหรับตัวกรองหัวคอลัมน์ "บริการ"
+  const serviceOptions = useMemo(() => {
+    const mSet = selectedMonths.length > 0 ? new Set(selectedMonths) : null;
+    const counts = new Map<string, number>();
+    for (const j of jobs) {
+      if (mSet && !mSet.has(getJobMonth(j) || "")) continue;
+      counts.set(j.service, (counts.get(j.service) || 0) + 1);
+    }
+    return SERVICES.map((s) => ({ key: s.key, label: `${s.name} (${s.code})`, count: counts.get(s.key) || 0 }));
+  }, [jobs, selectedMonths]);
 
   /* ==========================================================================
    * 1.1 FWD SYSTEM STATUS COUNTS (MEMOIZED)
@@ -402,6 +408,14 @@ export default function JobsTable({
       });
     }
 
+    // 2.5.1 กรองจากหัวคอลัมน์ Job No
+    const jobKey = jobNoFilter.replace(/\s+/g, "").toUpperCase();
+    if (jobKey) {
+      list = list.filter((j) =>
+        [j.jobNo, j.joinNo].some((v) => String(v || "").replace(/\s+/g, "").toUpperCase().includes(jobKey))
+      );
+    }
+
     // 2.6 กรองค้นหาข้อความ (ตัดช่องว่างหน้า-หลัง และรองรับการค้นหา Job No แบบมีหรือไม่มีช่องว่าง)
     const trimmedQ = q.trim();
     if (trimmedQ) {
@@ -443,15 +457,8 @@ export default function JobsTable({
       );
     }
 
-    // 2.7 เรียงลำดับตามคอลัมน์ที่เลือก (Job No / บริการ / ผู้นำเข้า-ส่งออก / สถานะ)
+    // 2.7 เรียงลำดับตามช่อง "เรียงตาม" (Job No / ผู้นำเข้า-ส่งออก / ETD)
     const dir = jobSortDir === "asc" ? 1 : -1;
-    const STAGE_RANK: Record<string, number> = {
-      Booking: 1,
-      Control: 2,
-      Waiting: 3,
-      Completed: 4,
-      Cancelled: 5,
-    };
     const compareJobNo = (a: JobRecord, b: JobRecord, d: number) => {
       const pa = parseJobNo(a.jobNo);
       const pb = parseJobNo(b.jobNo);
@@ -464,12 +471,6 @@ export default function JobsTable({
     };
 
     list.sort((a, b) => {
-      if (sortCol === "service") {
-        const sa = serviceMeta(a.service).code;
-        const sb = serviceMeta(b.service).code;
-        if (sa !== sb) return sa.localeCompare(sb) * dir;
-        return compareJobNo(a, b, -1);
-      }
       if (sortCol === "customer") {
         const ca = (a.consignee || a.customer || "").trim();
         const cb = (b.consignee || b.customer || "").trim();
@@ -478,12 +479,6 @@ export default function JobsTable({
           if (!cb || cb === "—") return -1;
           return ca.localeCompare(cb, "th") * dir;
         }
-        return compareJobNo(a, b, -1);
-      }
-      if (sortCol === "status") {
-        const ra = STAGE_RANK[classifyJob(a)] ?? 9;
-        const rb = STAGE_RANK[classifyJob(b)] ?? 9;
-        if (ra !== rb) return (ra - rb) * dir;
         return compareJobNo(a, b, -1);
       }
       if (sortCol === "etd") {
@@ -500,7 +495,7 @@ export default function JobsTable({
     });
 
     return list;
-  }, [jobs, selectedMonths, serviceFilter, selectedCustomers, statusFilter, customsFilter, overdueOnly, q, sortCol, jobSortDir]);
+  }, [jobs, selectedMonths, serviceFilter, selectedCustomers, statusFilter, customsFilter, overdueOnly, q, jobNoFilter, sortCol, jobSortDir]);
 
   // คำนวณจำนวนหน้าทั้งหมด
   const totalPages = Math.max(1, Math.ceil(filteredJobs.length / pageSize));
@@ -842,7 +837,7 @@ export default function JobsTable({
               value={`${sortCol}_${jobSortDir}`}
               onChange={(e) => {
                 const [col, dir] = e.target.value.split("_") as [
-                  "jobNo" | "service" | "customer" | "status" | "etd",
+                  "jobNo" | "customer" | "etd",
                   "asc" | "desc"
                 ];
                 setSortCol(col);
@@ -856,19 +851,6 @@ export default function JobsTable({
               <option value="customer_asc">ชื่อลูกค้า (A-Z / ก-ฮ)</option>
               <option value="etd_asc">ETD ใกล้สุดก่อน</option>
               <option value="etd_desc">ETD ล่าสุดก่อน</option>
-              {sortCol === "service" && (
-                <option value={`service_${jobSortDir}`}>
-                  ประเภทบริการ ({jobSortDir === "asc" ? "A → Z" : "Z → A"})
-                </option>
-              )}
-              {sortCol === "status" && (
-                <option value={`status_${jobSortDir}`}>
-                  สถานะงาน ({jobSortDir === "asc" ? "Booking → Complete" : "Complete → Booking"})
-                </option>
-              )}
-              {sortCol === "customer" && jobSortDir === "desc" && (
-                <option value="customer_desc">ชื่อลูกค้า (Z-A / ฮ-ก)</option>
-              )}
             </select>
           </div>
 
@@ -968,85 +950,80 @@ export default function JobsTable({
           <thead>
             <tr className="bg-[#f4f2ee] border-b border-slate-200 text-[12px] font-bold text-slate-700 whitespace-nowrap">
               <th className="py-3.5 px-4">
-                <button
-                  type="button"
-                  onClick={() => handleSort("jobNo")}
-                  title="คลิกเพื่อเรียงตามรหัสงาน Job No (ใหม่ไปเก่า / เก่าไปใหม่)"
-                  className="inline-flex items-center gap-1.5 text-slate-800 hover:text-[#ea580c] cursor-pointer select-none"
+                <ColumnFilter
+                  label="Job No"
+                  active={Boolean(jobNoFilter.trim())}
+                  onClear={() => {
+                    setJobNoFilter("");
+                    setPageNum(1);
+                  }}
                 >
-                  <span>Job No</span>
-                  {sortCol === "jobNo" ? (
-                    <>
-                      <span className="text-[10.5px] font-semibold px-1.5 py-0.5 rounded bg-[#fff7ed] text-[#c2410c] border border-[#fed7aa]">
-                        {jobSortDir === "desc" ? "ใหม่→เก่า" : "เก่า→ใหม่"}
-                      </span>
-                      {jobSortDir === "asc" ? (
-                        <ArrowUp className="w-3.5 h-3.5 text-[#ea580c]" />
-                      ) : (
-                        <ArrowDown className="w-3.5 h-3.5 text-[#ea580c]" />
-                      )}
-                    </>
-                  ) : (
-                    <ArrowUpDown className="w-3.5 h-3.5 text-slate-400" />
-                  )}
-                </button>
+                  <FilterText
+                    value={jobNoFilter}
+                    onChange={(v) => {
+                      setJobNoFilter(v);
+                      setPageNum(1);
+                    }}
+                    placeholder="เลขงานหรือเลข Join เช่น SHSI2611"
+                  />
+                </ColumnFilter>
               </th>
               <th className="py-3.5 px-3">
-                <button
-                  type="button"
-                  onClick={() => handleSort("service")}
-                  title="คลิกเพื่อเรียงตามประเภทบริการ (AIR-IMP / SEA-EXP / SEA-IMP / AIR-EXP)"
-                  className="inline-flex items-center gap-1.5 text-slate-800 hover:text-[#ea580c] cursor-pointer select-none"
+                <ColumnFilter
+                  label="บริการ"
+                  active={serviceFilter !== "all"}
+                  onClear={() => {
+                    setServiceFilter("all");
+                    setPageNum(1);
+                  }}
                 >
-                  <span>บริการ</span>
-                  {sortCol === "service" ? (
-                    jobSortDir === "asc" ? (
-                      <ArrowUp className="w-3.5 h-3.5 text-[#ea580c]" />
-                    ) : (
-                      <ArrowDown className="w-3.5 h-3.5 text-[#ea580c]" />
-                    )
-                  ) : (
-                    <ArrowUpDown className="w-3.5 h-3.5 text-slate-400" />
-                  )}
-                </button>
+                  <FilterOptions
+                    single
+                    options={serviceOptions}
+                    selected={[serviceFilter]}
+                    onToggle={(k) => {
+                      setServiceFilter(serviceFilter === k ? "all" : k);
+                      setPageNum(1);
+                    }}
+                  />
+                </ColumnFilter>
               </th>
               <th className="py-3.5 px-4">
-                <button
-                  type="button"
-                  onClick={() => handleSort("customer")}
-                  title="คลิกเพื่อเรียงตามชื่อผู้นำเข้า / ส่งออก (A → Z / Z → A)"
-                  className="inline-flex items-center gap-1.5 text-slate-800 hover:text-[#ea580c] cursor-pointer select-none"
+                <ColumnFilter
+                  label="ผู้นำเข้า / ส่งออก (Importer / Customer)"
+                  active={selectedCustomers.length > 0}
+                  onClear={() => {
+                    setSelectedCustomers([]);
+                    setPageNum(1);
+                  }}
                 >
-                  <span>ผู้นำเข้า / ส่งออก (Importer / Customer)</span>
-                  {sortCol === "customer" ? (
-                    jobSortDir === "asc" ? (
-                      <ArrowUp className="w-3.5 h-3.5 text-[#ea580c]" />
-                    ) : (
-                      <ArrowDown className="w-3.5 h-3.5 text-[#ea580c]" />
-                    )
-                  ) : (
-                    <ArrowUpDown className="w-3.5 h-3.5 text-slate-400" />
-                  )}
-                </button>
+                  <FilterOptions
+                    searchable
+                    options={customerOptions.map((c) => ({ key: c.name, label: c.name, count: c.count }))}
+                    selected={selectedCustomers}
+                    onToggle={toggleCustomer}
+                  />
+                </ColumnFilter>
               </th>
               <th className="py-3.5 px-3">
-                <button
-                  type="button"
-                  onClick={() => handleSort("status")}
-                  title="คลิกเพื่อเรียงตามสถานะ (Job Booking Request ➔ Job Control ➔ Job Waiting ➔ Job Complete)"
-                  className="inline-flex items-center gap-1.5 text-slate-800 hover:text-[#ea580c] cursor-pointer select-none"
+                <ColumnFilter
+                  label="สถานะ"
+                  active={statusFilter !== "all"}
+                  onClear={() => {
+                    setStatusFilter("all");
+                    setPageNum(1);
+                  }}
                 >
-                  <span>สถานะ</span>
-                  {sortCol === "status" ? (
-                    jobSortDir === "asc" ? (
-                      <ArrowUp className="w-3.5 h-3.5 text-[#ea580c]" />
-                    ) : (
-                      <ArrowDown className="w-3.5 h-3.5 text-[#ea580c]" />
-                    )
-                  ) : (
-                    <ArrowUpDown className="w-3.5 h-3.5 text-slate-400" />
-                  )}
-                </button>
+                  <FilterOptions
+                    single
+                    options={FWD_STATUS_STEPS.map((s) => ({ key: s.code, label: s.name, count: fwdCounts[s.code] || 0 }))}
+                    selected={[statusFilter]}
+                    onToggle={(k) => {
+                      setStatusFilter(statusFilter === k ? "all" : k);
+                      setPageNum(1);
+                    }}
+                  />
+                </ColumnFilter>
               </th>
               <th className="py-3.5 px-3">B/L No. (MBL / HBL)</th>
               <th className="py-3.5 px-3">Invoice No</th>
@@ -1057,6 +1034,13 @@ export default function JobsTable({
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 text-[13px] tabular-nums">
+            {filteredJobs.length === 0 && (
+              <tr>
+                <td colSpan={10} className="py-12 px-4 text-center text-slate-500">
+                  ไม่พบงานที่ตรงกับตัวกรอง
+                </td>
+              </tr>
+            )}
             {filteredJobs
               .slice((pageNum - 1) * pageSize, pageNum * pageSize)
               .map((j) => {
