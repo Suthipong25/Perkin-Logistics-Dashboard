@@ -21,7 +21,7 @@ import {
   StagingJobsTable,
   StagingTransportTable,
 } from "./staging";
-import { AMBIGUOUS_NOTE, buildJobIndex, resolveByKeys } from "@/lib/job-match";
+import { AMBIGUOUS_NOTE, TEMPORARY_JOB_NOTE, buildJobIndex, isTemporaryJob, resolveByKeys } from "@/lib/job-match";
 
 /** เที่ยวรถที่มีในระบบแต่ไม่อยู่ในไฟล์ที่อัปโหลด (จาก /api/uploads → missingTrips) */
 interface MissingTrip {
@@ -340,13 +340,15 @@ export function StagingUploadView({
           const hasValidCustomer = Boolean(
             r.customer && !["-", "—", "ลูกค้าใหม่"].includes(String(r.customer).trim())
           );
+          const isTemporary = !existsInMaster && isTemporaryJob(r);
           const isBlankDummy =
-            !existsInMaster &&
-            !hasValidCustomer &&
-            !r.containerType &&
-            !r.grossWeight &&
-            !r.bl &&
-            !r.commodity;
+            isTemporary ||
+            (!existsInMaster &&
+              !hasValidCustomer &&
+              !r.containerType &&
+              !r.grossWeight &&
+              !r.bl &&
+              !r.commodity);
           const isGenuineNew = !existsInMaster && !isPastOrOld && !isBlankDummy;
 
           const normDate = (d?: string | null) =>
@@ -526,7 +528,9 @@ export function StagingUploadView({
               )}) — ปลดเลือกอัตโนมัติเพื่อป้องกันยอดเดือนเก่าบวม`;
             } else if (isBlankDummy) {
               vStatus = "warning";
-              note = `งานว่างเปล่า (ไม่มีตู้/สินค้า/BL) — ปลดเลือกอัตโนมัติ`;
+              note = isTemporary
+                ? TEMPORARY_JOB_NOTE
+                : `งานว่างเปล่า (ไม่มีตู้/สินค้า/BL) — ปลดเลือกอัตโนมัติ`;
             } else {
               note = `งานใหม่ประจำงวด (${opDate.slice(0, 7) || "2026-11"})`;
             }

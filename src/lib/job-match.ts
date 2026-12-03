@@ -89,6 +89,27 @@ export function resolveJob(
 
 const FREIGHT_NO = /^(SI|SE|AI|AE)\d{8}$/;
 
+export const TEMPORARY_JOB_NOTE = "เลขชั่วคราว (FWD ยังไม่ระบุประเภทงาน) — ข้ามจนกว่าจะได้เลขจริง เช่น SHSI, SHSE";
+
+/**
+ * เลข SH + ตัวเลข 8 หลัก คืองานที่ FWD ยังไม่ระบุประเภท และจะเปลี่ยนเลขเมื่อระบุแล้ว
+ * (เช่น SH26120005 → SHSI26120009) ถ้าไม่มีเลข Join หรือเอกสารใดอ้างอิงเลย ไม่นำเข้าเป็นงานใหม่
+ */
+export function isTemporaryJob(r: {
+  jobNo?: string | null;
+  joinNo?: string | null;
+  bl?: string | null;
+  mbl?: string | null;
+  hbl?: string | null;
+  invoiceNo?: string | null;
+  declarationNo?: string | null;
+}): boolean {
+  return (
+    /^SH\d{8}$/.test(cleanJobKey(r.jobNo)) &&
+    ![r.joinNo, r.bl, r.mbl, r.hbl, r.invoiceNo, r.declarationNo].some((v) => norm(v))
+  );
+}
+
 /**
  * งานชิปปิ้ง (เลขขึ้นต้น SH) ห้ามไปจับคู่กับแถวที่ใช้เลขงาน Freight (SI/SE/AI/AE) ผ่านเลข Join
  * เช่น SHSI26110112 (Join SI26100007) ต้องเป็นงานของตัวเอง ไม่ใช่รวมเข้าแถว SI26100007

@@ -1,5 +1,5 @@
 import { StagingRecord, customsRank } from "./types";
-import { AMBIGUOUS_NOTE, JobIndex, resolveByKeys } from "@/lib/job-match";
+import { AMBIGUOUS_NOTE, JobIndex, TEMPORARY_JOB_NOTE, isTemporaryJob, resolveByKeys } from "@/lib/job-match";
 
 /**
  * อ่านและแยกโครงสร้างข้อมูล CSV จากไฟล์แนบฝั่ง Client
@@ -157,13 +157,16 @@ export function parseCSVText(
     const hasValidCustomer = Boolean(
       customer && !["-", "—", "ลูกค้าใหม่"].includes(customer)
     );
+    const isTemporary =
+      !existsInMaster && isTemporaryJob({ jobNo: effectiveKey, joinNo: rawJoin, bl: blVal, invoiceNo, declarationNo });
     const isBlankDummy =
-      !existsInMaster &&
-      !hasValidCustomer &&
-      !clean(cols[idxCntr]) &&
-      isNaN(gwVal as number) &&
-      !clean(cols[idxMBL]) &&
-      !clean(cols[idxCommodity]);
+      isTemporary ||
+      (!existsInMaster &&
+        !hasValidCustomer &&
+        !clean(cols[idxCntr]) &&
+        isNaN(gwVal as number) &&
+        !clean(cols[idxMBL]) &&
+        !clean(cols[idxCommodity]));
     const isGenuineNew = !existsInMaster && !isPastOrOld && !isBlankDummy;
 
     const normDate = (d?: string | null) =>
@@ -246,7 +249,7 @@ export function parseCSVText(
         note = `งานเก่าก่อน พ.ย. 26 (${opDate.slice(0, 7)}) • ล็อคเพื่อป้องกันงานเดิมบวม`;
       } else if (isBlankDummy) {
         vStatus = "warning";
-        note = `แถวว่าง/ขยะ (ไม่มีตู้/น้ำหนัก/BL) • ข้ามเพื่อความถูกต้อง`;
+        note = isTemporary ? TEMPORARY_JOB_NOTE : `แถวว่าง/ขยะ (ไม่มีตู้/น้ำหนัก/BL) • ข้ามเพื่อความถูกต้อง`;
       } else {
         note = "✨ งานใหม่แท้ประจำงวด (นำเข้าได้ ปลอดภัย)";
       }

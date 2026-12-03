@@ -1,5 +1,6 @@
 "use client";
 
+import { TEMPORARY_JOB_NOTE, isTemporaryJob } from "@/lib/job-match";
 import React from "react";
 import {
   FileSpreadsheet,
@@ -454,9 +455,9 @@ export function StagingJobsTable({
                     ) : r.isBlankDummy ? (
                       <span
                         className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-500 border border-slate-200"
-                        title="งานว่างเปล่า (ไม่มีตู้/สินค้า/B/L)"
+                        title={isTemporaryJob(r) ? TEMPORARY_JOB_NOTE : "งานว่างเปล่า (ไม่มีตู้/สินค้า/B/L)"}
                       >
-                        <span>⚪ งานว่างเปล่า (ข้าม)</span>
+                        <span>⚪ {isTemporaryJob(r) ? "เลขชั่วคราว" : "งานว่างเปล่า"} (ข้าม)</span>
                       </span>
                     ) : (
                       <span

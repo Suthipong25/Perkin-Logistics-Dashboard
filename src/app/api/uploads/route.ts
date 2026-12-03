@@ -31,7 +31,7 @@ import {
   buildUpdatedJob,
   buildNewJob,
 } from "@/lib/upload-sync-helpers";
-import { AMBIGUOUS_NOTE, buildJobIndex, resolveByKeys } from "@/lib/job-match";
+import { AMBIGUOUS_NOTE, TEMPORARY_JOB_NOTE, buildJobIndex, isTemporaryJob, resolveByKeys } from "@/lib/job-match";
 import { tripStage } from "@/lib/dashboard-helpers";
 
 export const dynamic = "force-dynamic";
@@ -373,13 +373,15 @@ export async function POST(req: NextRequest) {
             const hasValidCustomer = Boolean(
               r.customer && !["-", "—", "ลูกค้าใหม่"].includes(String(r.customer).trim())
             );
+            const isTemporary = !exists && isTemporaryJob(r);
             const isBlankDummy =
-              !exists &&
-              !hasValidCustomer &&
-              !r.containerType &&
-              !r.grossWeight &&
-              !r.bl &&
-              !r.commodity;
+              isTemporary ||
+              (!exists &&
+                !hasValidCustomer &&
+                !r.containerType &&
+                !r.grossWeight &&
+                !r.bl &&
+                !r.commodity);
             const isGenuineNew = !exists && !isPastOrOld && !isBlankDummy;
 
             const isActionable =
@@ -405,6 +407,7 @@ export async function POST(req: NextRequest) {
               targetId: existing?.id,
               isAmbiguous: matched.ambiguous,
               ...(matched.ambiguous ? { validationNote: AMBIGUOUS_NOTE } : {}),
+              ...(isTemporary ? { validationNote: TEMPORARY_JOB_NOTE } : {}),
               isPastOrOld,
               isBlankDummy,
               isGenuineNew,
