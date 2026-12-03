@@ -94,12 +94,14 @@ interface FreightViewProps {
   dataset: FreightDataset;
   onDatasetChange: (next: FreightDataset) => void;
   showToast: (msg: string) => void;
+  /** คำค้นเริ่มต้น เช่น เลขงานที่เปิดมาจากหน้ารายบริษัท */
+  initialQuery?: string;
 }
 
-export default function FreightView({ dataset, onDatasetChange, showToast }: FreightViewProps) {
+export default function FreightView({ dataset, onDatasetChange, showToast, initialQuery = "" }: FreightViewProps) {
   const records = dataset.records;
   const [mode, setMode] = useState<ModeTab>("all");
-  const [q, setQ] = useState("");
+  const [q, setQ] = useState(initialQuery);
   const [month, setMonth] = useState("all");
   const [status, setStatus] = useState<StatusFilter>("all");
   // ค่าเริ่มต้น: เรียงตามเลขงาน (yymm + เลขรัน) ใหม่ไปเก่า ทุกประเภท

@@ -24,6 +24,7 @@ type PageKey =
   | "transport"
   | "advances"
   | "freight"
+  | "companies"
   | "upload"
   | "safety";
 
@@ -61,6 +62,7 @@ export default async function HomePage({
     "transport",
     "advances",
     "freight",
+    "companies",
     "upload",
     "safety",
   ];

@@ -39,6 +39,7 @@ import SafetyRecoveryView from "./dashboard/SafetyRecoveryView";
 import JobDrawer from "./dashboard/JobDrawer";
 import { StagingUploadView } from "./dashboard/StagingUploadView";
 import FreightView from "./dashboard/FreightView";
+import CompanyJobsView from "./dashboard/CompanyJobsView";
 import AdvanceImport from "./dashboard/AdvanceImport";
 import { withAdvanceState } from "@/lib/advance-parser";
 import { mergeFreightIntoJobs, withoutFreightJobs, type FreightDataset } from "@/lib/freight-parser";
@@ -50,6 +51,7 @@ import {
   Wallet,
   UploadCloud,
   Globe2,
+  Building2,
   ShieldCheck,
   Menu,
   Search,
@@ -68,6 +70,7 @@ type PageKey =
   | "transport"
   | "advances"
   | "freight"
+  | "companies"
   | "upload"
   | "safety";
 
@@ -91,6 +94,10 @@ const PAGE_META: Record<PageKey, { title: string; sub: string }> = {
   freight: {
     title: "AIR/OCEAN FREIGHT",
     sub: "งานขนส่งระหว่างประเทศ SI Ocean Import · SE Ocean Export · AI Air Import · AE Air Export",
+  },
+  companies: {
+    title: "จำนวนงานรายบริษัท",
+    sub: "Top 10 บริษัท และปริมาณงานรายเดือน",
   },
   upload: {
     title: "นำเข้าและประมวลผลไฟล์",
@@ -212,6 +219,8 @@ export default function DashboardClient({
 
   // ตัวกรองของหน้าเงินทดรองจ่าย (Advances)
   const [advQ, setAdvQ] = useState("");
+  // คำค้นเริ่มต้นของแท็บ Freight เมื่อเปิดงานมาจากหน้ารายบริษัท
+  const [freightQuery, setFreightQuery] = useState("");
   const [advState, setAdvState] = useState("all");
   const [advPage, setAdvPage] = useState(1);
   const [advSortDir, setAdvSortDir] = useState<"asc" | "desc">("desc");
@@ -390,6 +399,7 @@ export default function DashboardClient({
               { id: "transport", label: "ตารางเดินรถ", icon: Truck },
               { id: "advances", label: "เงินทดรองจ่าย", icon: Wallet },
               { id: "freight", label: "AIR/OCEAN FREIGHT", icon: Globe2 },
+              { id: "companies", label: "งานรายบริษัท", icon: Building2 },
               { id: "upload", label: "นำเข้าไฟล์ FWD", icon: UploadCloud },
               {
                 id: "safety",
@@ -404,6 +414,7 @@ export default function DashboardClient({
                   key={item.id}
                   onClick={() => {
                     setPage(item.id as PageKey);
+                    setFreightQuery("");
                     setSidebarOpen(false);
                   }}
                   className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold transition-[background-color,color] duration-150 cursor-pointer ${
@@ -783,7 +794,24 @@ export default function DashboardClient({
 
           {/* VIEW: AIR/OCEAN FREIGHT */}
           {page === "freight" && (
-            <FreightView dataset={freight} onDatasetChange={setFreight} showToast={showToast} />
+            <FreightView
+              dataset={freight}
+              onDatasetChange={setFreight}
+              showToast={showToast}
+              initialQuery={freightQuery}
+            />
+          )}
+
+          {/* VIEW: จำนวนงานรายบริษัท */}
+          {page === "companies" && (
+            <CompanyJobsView
+              jobs={overviewJobs}
+              onSelectJobNo={openJob}
+              onOpenFreight={(jobNo) => {
+                setFreightQuery(jobNo);
+                setPage("freight");
+              }}
+            />
           )}
 
           {/* VIEW 5: UPLOAD & AUTO-UPDATE PIPELINE (STAGING SANDBOX) */}
