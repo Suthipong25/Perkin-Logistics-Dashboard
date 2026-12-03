@@ -40,6 +40,7 @@ import JobDrawer from "./dashboard/JobDrawer";
 import { StagingUploadView } from "./dashboard/StagingUploadView";
 import FreightView from "./dashboard/FreightView";
 import CompanyJobsView from "./dashboard/CompanyJobsView";
+import SoaView from "./dashboard/SoaView";
 import AdvanceImport from "./dashboard/AdvanceImport";
 import ColumnFilter, {
   countOptions,
@@ -60,6 +61,7 @@ import {
   UploadCloud,
   Globe2,
   Building2,
+  ReceiptText,
   ShieldCheck,
   Menu,
   Search,
@@ -89,6 +91,7 @@ type PageKey =
   | "advances"
   | "freight"
   | "companies"
+  | "soa"
   | "upload"
   | "safety";
 
@@ -116,6 +119,10 @@ const PAGE_META: Record<PageKey, { title: string; sub: string }> = {
   companies: {
     title: "จำนวนงานรายบริษัท",
     sub: "Top 10 บริษัท และปริมาณงานรายเดือน",
+  },
+  soa: {
+    title: "Statement of Account",
+    sub: "Overseas Agents — AR & AP",
   },
   upload: {
     title: "นำเข้าและประมวลผลไฟล์",
@@ -440,6 +447,7 @@ export default function DashboardClient({
               { id: "advances", label: "เงินทดรองจ่าย", icon: Wallet },
               { id: "freight", label: "AIR/OCEAN FREIGHT", icon: Globe2 },
               { id: "companies", label: "งานรายบริษัท", icon: Building2 },
+              { id: "soa", label: "SOA", icon: ReceiptText },
               { id: "upload", label: "นำเข้าไฟล์ FWD", icon: UploadCloud },
               {
                 id: "safety",
@@ -967,6 +975,9 @@ export default function DashboardClient({
               initialQuery={freightQuery}
             />
           )}
+
+          {/* VIEW: Statement of Account */}
+          {page === "soa" && <SoaView showToast={showToast} />}
 
           {/* VIEW: จำนวนงานรายบริษัท */}
           {page === "companies" && (

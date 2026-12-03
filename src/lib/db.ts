@@ -1,6 +1,7 @@
 import { Pool, PoolClient } from "pg";
 import { AdvanceRecord, JobRecord, TransportRecord } from "@/types/dashboard";
 import type { FreightDataset, FreightRecord } from "@/lib/freight-parser";
+import type { SoaData, SoaSnapshot } from "@/lib/soa-parser";
 
 let pool: Pool | null = null;
 let localPool: Pool | null = null;
@@ -800,5 +801,47 @@ export async function upsertAdvancesToPostgres(
     return { success: false, total: 0, error: err?.message || String(err) };
   } finally {
     client?.release();
+  }
+}
+
+/* ============================================================================
+ * SOA — AR & AP Overseas (public.soa_snapshots)
+ * ตารางสร้างด้วย sql/migrations/2026-12-03_soa_snapshots.sql
+ * ============================================================================ */
+const toSoaSnapshot = (r: any): SoaSnapshot => ({
+  entries: r.data?.entries ?? [],
+  forecast: r.data?.forecast ?? [],
+  fileName: r.file_name,
+  importedAt: new Date(r.imported_at).toISOString(),
+});
+
+export async function fetchSoaSnapshot(): Promise<{ ok: true; snapshot: SoaSnapshot | null } | { ok: false; error: string }> {
+  const p = getDbPool();
+  if (!p) return { ok: false, error: "ไม่ได้ตั้งค่าฐานข้อมูล" };
+  try {
+    const res = await p.query(`SELECT file_name, imported_at, data FROM public.soa_snapshots ORDER BY id DESC LIMIT 1`);
+    return { ok: true, snapshot: res.rows[0] ? toSoaSnapshot(res.rows[0]) : null };
+  } catch (err: any) {
+    console.warn("[DB] fetchSoaSnapshot:", err?.message);
+    return { ok: false, error: "อ่านข้อมูล SOA จากฐานข้อมูลไม่ได้" };
+  }
+}
+
+/** เพิ่มชุดข้อมูลใหม่ (ชุดเดิมยังเก็บไว้เป็นประวัติ) */
+export async function insertSoaSnapshot(
+  fileName: string,
+  data: SoaData
+): Promise<{ ok: true; snapshot: SoaSnapshot } | { ok: false; error: string }> {
+  const p = getDbPool();
+  if (!p) return { ok: false, error: "ไม่ได้ตั้งค่าฐานข้อมูล" };
+  try {
+    const res = await p.query(
+      `INSERT INTO public.soa_snapshots (file_name, data) VALUES ($1, $2::jsonb) RETURNING file_name, imported_at, data`,
+      [fileName, JSON.stringify(data)]
+    );
+    return { ok: true, snapshot: toSoaSnapshot(res.rows[0]) };
+  } catch (err: any) {
+    console.error("[DB] insertSoaSnapshot:", err);
+    return { ok: false, error: err?.message || String(err) };
   }
 }
