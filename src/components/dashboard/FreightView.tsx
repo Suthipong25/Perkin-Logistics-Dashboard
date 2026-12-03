@@ -14,7 +14,7 @@
  */
 
 import React, { useMemo, useRef, useState } from "react";
-import { Search, UploadCloud, Plane, Ship, ChevronDown, ChevronRight, ArrowUp, ArrowDown, AlertTriangle } from "lucide-react";
+import { Search, UploadCloud, Plane, Ship, ChevronDown, ChevronRight, AlertTriangle, X } from "lucide-react";
 import {
   FreightDataset,
   FreightMode,
@@ -26,10 +26,26 @@ import {
   teuOf,
 } from "@/lib/freight-parser";
 import { fmtNum, fmtDate, fmtMonth } from "@/lib/dashboard-helpers";
+import ColumnFilter, {
+  countOptions,
+  DateRange,
+  FilterDateRange,
+  FilterOptions,
+  FilterText,
+  inRange,
+  NO_RANGE,
+} from "./ColumnFilter";
 
 type ModeTab = "all" | FreightMode;
 type StatusFilter = "all" | "complete" | "control" | "none" | "warn";
 type SortCol = "jobNo" | "jobDate" | "eta" | "customer";
+
+const STATUS_OPTIONS: { key: Exclude<StatusFilter, "all">; label: string }[] = [
+  { key: "complete", label: "Job Complete" },
+  { key: "control", label: "Job Control" },
+  { key: "none", label: "ไม่ระบุ" },
+  { key: "warn", label: "ข้อมูลผิดปกติ" },
+];
 
 const MODE_TABS: { id: ModeTab; label: string }[] = [
   { id: "all", label: "ทั้งหมด" },
@@ -104,7 +120,13 @@ export default function FreightView({ dataset, onDatasetChange, showToast, initi
   const [q, setQ] = useState(initialQuery);
   const [month, setMonth] = useState("all");
   const [status, setStatus] = useState<StatusFilter>("all");
-  // ค่าเริ่มต้น: เรียงตามเลขงาน (yymm + เลขรัน) ใหม่ไปเก่า ทุกประเภท
+  // ตัวกรองจากหัวคอลัมน์ (สถานะใช้ร่วมกับช่องด้านบน)
+  const [jobNoFilter, setJobNoFilter] = useState("");
+  const [customers, setCustomers] = useState<string[]>([]);
+  const [jobDate, setJobDate] = useState<DateRange>(NO_RANGE);
+  const [etd, setEtd] = useState<DateRange>(NO_RANGE);
+  const [eta, setEta] = useState<DateRange>(NO_RANGE);
+  // การเรียงลำดับ เลือกจากช่อง "เรียงตาม" ค่าเริ่มต้น: เรียงตามเลขงาน (yymm + เลขรัน) ใหม่ไปเก่า ทุกประเภท
   const [sortCol, setSortCol] = useState<SortCol>("jobNo");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [page, setPage] = useState(1);
@@ -117,11 +139,47 @@ export default function FreightView({ dataset, onDatasetChange, showToast, initi
     [records]
   );
 
-  // กรองตามเดือน + สถานะ + ค้นหา (ยังไม่กรองโหมด เพื่อใช้นับจำนวนบนแท็บ)
+  // ตัวเลือกในเมนูหัวคอลัมน์ ตามแท็บและเดือนที่เลือก
+  const { customerOptions, statusOptions } = useMemo(() => {
+    const scope = records.filter(
+      (r) => (mode === "all" || r.mode === mode) && (month === "all" || r.jobDate.startsWith(month))
+    );
+    const matches = (r: FreightRecord, k: StatusFilter) =>
+      k === "warn" ? freightWarnings(r).length > 0 : statusKey(r.status) === k;
+    return {
+      customerOptions: countOptions(scope.map((r) => r.customer)),
+      statusOptions: STATUS_OPTIONS.map((s) => ({ ...s, count: scope.filter((r) => matches(r, s.key)).length })),
+    };
+  }, [records, mode, month]);
+
+  const hasFilters =
+    Boolean(q.trim() || jobNoFilter.trim()) ||
+    month !== "all" ||
+    status !== "all" ||
+    customers.length > 0 ||
+    [jobDate, etd, eta].some((r) => r.from || r.to);
+
+  const clearFilters = () => {
+    setQ("");
+    setJobNoFilter("");
+    setMonth("all");
+    setStatus("all");
+    setCustomers([]);
+    setJobDate(NO_RANGE);
+    setEtd(NO_RANGE);
+    setEta(NO_RANGE);
+    setPage(1);
+  };
+
+  // ทุกตัวกรอง (ยังไม่กรองโหมด เพื่อใช้นับจำนวนบนแท็บ)
   const baseFiltered = useMemo(() => {
     const low = q.trim().toLowerCase();
+    const jobKey = jobNoFilter.replace(/\s+/g, "").toUpperCase();
     return records.filter((r) => {
       if (month !== "all" && !r.jobDate.startsWith(month)) return false;
+      if (jobKey && !r.jobNo.toUpperCase().includes(jobKey)) return false;
+      if (customers.length > 0 && !customers.includes(r.customer)) return false;
+      if (!inRange(r.jobDate, jobDate) || !inRange(r.etd, etd) || !inRange(r.eta, eta)) return false;
       if (status === "warn") {
         if (freightWarnings(r).length === 0) return false;
       } else if (status !== "all" && statusKey(r.status) !== status) return false;
@@ -137,7 +195,7 @@ export default function FreightView({ dataset, onDatasetChange, showToast, initi
       }
       return true;
     });
-  }, [records, q, month, status]);
+  }, [records, q, month, status, jobNoFilter, customers, jobDate, etd, eta]);
 
   const modeCounts = useMemo(() => {
     const c: Record<ModeTab, number> = { all: baseFiltered.length, SI: 0, SE: 0, AI: 0, AE: 0 };
@@ -188,21 +246,26 @@ export default function FreightView({ dataset, onDatasetChange, showToast, initi
   const curPage = Math.min(page, totalPages);
   const paged = filtered.slice((curPage - 1) * PAGE_SIZE, curPage * PAGE_SIZE);
 
-  const toggleSort = (col: SortCol) => {
-    if (sortCol === col) setSortDir(sortDir === "asc" ? "desc" : "asc");
-    else {
-      setSortCol(col);
-      setSortDir(col === "customer" ? "asc" : "desc");
-    }
-    setPage(1);
-  };
-
-  const SortIcon = ({ col }: { col: SortCol }) =>
-    sortCol !== col ? null : sortDir === "asc" ? (
-      <ArrowUp className="w-3 h-3 inline ml-0.5" />
-    ) : (
-      <ArrowDown className="w-3 h-3 inline ml-0.5" />
-    );
+  /** ตัวกรองช่วงวันที่บนหัวคอลัมน์ */
+  const dateFilter = (label: string, value: DateRange, set: (r: DateRange) => void) => (
+    <ColumnFilter
+      label={label}
+      active={Boolean(value.from || value.to)}
+      onClear={() => {
+        set(NO_RANGE);
+        setPage(1);
+      }}
+    >
+      <FilterDateRange
+        from={value.from}
+        to={value.to}
+        onChange={(from, to) => {
+          set({ from, to });
+          setPage(1);
+        }}
+      />
+    </ColumnFilter>
+  );
 
   /* ------------------------------------------------------------------------
    * อัปโหลดรายงาน .xls (AIR = Daily Shipment Report, SEA = Booking Report)
@@ -349,12 +412,43 @@ export default function FreightView({ dataset, onDatasetChange, showToast, initi
               className="h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-800 cursor-pointer"
             >
               <option value="all">ทุกสถานะ</option>
-              <option value="complete">Job Complete</option>
-              <option value="control">Job Control</option>
-              <option value="none">ไม่ระบุ</option>
-              <option value="warn">ข้อมูลผิดปกติ</option>
+              {STATUS_OPTIONS.map((s) => (
+                <option key={s.key} value={s.key}>
+                  {s.label}
+                </option>
+              ))}
             </select>
-            <div className="ml-auto flex items-center gap-2">
+            {hasFilters && (
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="h-9 px-3 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" /> ล้างตัวกรอง
+              </button>
+            )}
+            <div className="ml-auto flex flex-wrap items-center gap-2">
+              <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500">
+                เรียงตาม:
+                <select
+                  value={`${sortCol}_${sortDir}`}
+                  onChange={(e) => {
+                    const [col, dir] = e.target.value.split("_") as [SortCol, "asc" | "desc"];
+                    setSortCol(col);
+                    setSortDir(dir);
+                    setPage(1);
+                  }}
+                  className="h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-[#073766] cursor-pointer"
+                >
+                  <option value="jobNo_desc">ใหม่สุดก่อน (Job No)</option>
+                  <option value="jobNo_asc">เก่าสุดก่อน (Job No)</option>
+                  <option value="jobDate_desc">วันเปิดงานล่าสุดก่อน</option>
+                  <option value="jobDate_asc">วันเปิดงานเก่าสุดก่อน</option>
+                  <option value="eta_desc">ETA ล่าสุดก่อน</option>
+                  <option value="eta_asc">ETA เก่าสุดก่อน</option>
+                  <option value="customer_asc">ชื่อลูกค้า (A-Z / ก-ฮ)</option>
+                </select>
+              </label>
               <input
                 ref={fileRef}
                 type="file"
@@ -383,16 +477,72 @@ export default function FreightView({ dataset, onDatasetChange, showToast, initi
             <thead className="bg-[#f3f5f8] text-[11px] uppercase tracking-wide text-slate-500">
               <tr>
                 <th className="pl-4 pr-2 py-2.5 w-6" />
-                <Th onClick={() => toggleSort("jobNo")}>Job No <SortIcon col="jobNo" /></Th>
-                <Th onClick={() => toggleSort("jobDate")}>วันเปิดงาน <SortIcon col="jobDate" /></Th>
-                <Th onClick={() => toggleSort("customer")}>ลูกค้า <SortIcon col="customer" /></Th>
+                <Th>
+                  <ColumnFilter
+                    label="Job No"
+                    active={Boolean(jobNoFilter.trim())}
+                    onClear={() => {
+                      setJobNoFilter("");
+                      setPage(1);
+                    }}
+                  >
+                    <FilterText
+                      value={jobNoFilter}
+                      onChange={(v) => {
+                        setJobNoFilter(v);
+                        setPage(1);
+                      }}
+                      placeholder="เลขงาน เช่น SI2611"
+                    />
+                  </ColumnFilter>
+                </Th>
+                <Th>{dateFilter("วันเปิดงาน", jobDate, setJobDate)}</Th>
+                <Th>
+                  <ColumnFilter
+                    label="ลูกค้า"
+                    active={customers.length > 0}
+                    onClear={() => {
+                      setCustomers([]);
+                      setPage(1);
+                    }}
+                  >
+                    <FilterOptions
+                      searchable
+                      options={customerOptions}
+                      selected={customers}
+                      onToggle={(k) => {
+                        setCustomers((p) => (p.includes(k) ? p.filter((x) => x !== k) : [...p, k]));
+                        setPage(1);
+                      }}
+                    />
+                  </ColumnFilter>
+                </Th>
                 <Th>{isAirTab ? "HAWB / MAWB" : isOceanTab ? "HBL / M-B/L" : "House / Master"}</Th>
                 <Th>{isAirTab ? "เที่ยวบิน" : isOceanTab ? "เรือ / เที่ยว" : "เที่ยวบิน / เรือ"}</Th>
                 <Th>เส้นทาง</Th>
-                <Th>ETD</Th>
-                <Th onClick={() => toggleSort("eta")}>ETA <SortIcon col="eta" /></Th>
+                <Th>{dateFilter("ETD", etd, setEtd)}</Th>
+                <Th>{dateFilter("ETA", eta, setEta)}</Th>
                 <Th className="text-right">{isAirTab ? "หีบห่อ / GW / CW" : isOceanTab ? "ตู้ / LCL" : "ปริมาณ"}</Th>
-                <Th>สถานะ</Th>
+                <Th>
+                  <ColumnFilter
+                    label="สถานะ"
+                    active={status !== "all"}
+                    onClear={() => {
+                      setStatus("all");
+                      setPage(1);
+                    }}
+                  >
+                    <FilterOptions
+                      single
+                      options={statusOptions}
+                      selected={[status]}
+                      onToggle={(k) => {
+                        setStatus(status === k ? "all" : (k as StatusFilter));
+                        setPage(1);
+                      }}
+                    />
+                  </ColumnFilter>
+                </Th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#e5e9ee] text-[12.5px] tabular-nums">
@@ -587,15 +737,8 @@ export default function FreightView({ dataset, onDatasetChange, showToast, initi
   );
 }
 
-function Th({ children, onClick, className = "" }: { children?: React.ReactNode; onClick?: () => void; className?: string }) {
-  return (
-    <th
-      onClick={onClick}
-      className={`px-2 py-2.5 font-semibold whitespace-nowrap ${onClick ? "cursor-pointer hover:text-slate-800 select-none" : ""} ${className}`}
-    >
-      {children}
-    </th>
-  );
+function Th({ children, className = "" }: { children?: React.ReactNode; className?: string }) {
+  return <th className={`px-2 py-2.5 font-semibold whitespace-nowrap ${className}`}>{children}</th>;
 }
 
 function Kpi({ label, value, sub, accent, icon }: { label: string; value: string; sub?: string; accent?: boolean; icon?: React.ReactNode }) {

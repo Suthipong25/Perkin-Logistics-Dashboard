@@ -24,11 +24,16 @@ export default function ColumnFilter({ label, active, onClear, children }: Colum
   const menuRef = useRef<HTMLDivElement>(null);
   const open = pos !== null;
 
-  const toggle = () => {
-    if (open) return setPos(null);
-    const r = btnRef.current!.getBoundingClientRect();
-    setPos({ top: r.bottom + 6, left: Math.max(8, Math.min(r.left, window.innerWidth - MENU_WIDTH - 8)) });
+  /** วางเมนูใต้หัวคอลัมน์ โดยไม่ให้หลุดขอบจอ */
+  const place = () => {
+    const r = btnRef.current?.getBoundingClientRect();
+    if (!r) return;
+    setPos({
+      top: Math.max(8, Math.min(r.bottom + 6, window.innerHeight - 160)),
+      left: Math.max(8, Math.min(r.left, window.innerWidth - MENU_WIDTH - 8)),
+    });
   };
+  const toggle = () => (open ? setPos(null) : place());
 
   useEffect(() => {
     if (!open) return;
@@ -40,22 +45,21 @@ export default function ColumnFilter({ label, active, onClear, children }: Colum
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       setPos(null);
-      btnRef.current?.focus();
+      btnRef.current?.focus({ preventScroll: true });
     };
-    // หัวคอลัมน์เลื่อนหนีจากเมนู → ปิด (ยกเว้นเลื่อนรายการในเมนูเอง)
+    // หน้าเลื่อนเองได้เมื่อกรองแล้วรายการสั้นลง → เมนูเลื่อนตามหัวคอลัมน์ ไม่ปิดระหว่างพิมพ์
     const onScroll = (e: Event) => {
-      if (!inMenu(e.target)) setPos(null);
+      if (!inMenu(e.target)) place();
     };
-    const onResize = () => setPos(null);
     document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onKey);
     window.addEventListener("scroll", onScroll, true);
-    window.addEventListener("resize", onResize);
+    window.addEventListener("resize", place);
     return () => {
       document.removeEventListener("mousedown", onDown);
       document.removeEventListener("keydown", onKey);
       window.removeEventListener("scroll", onScroll, true);
-      window.removeEventListener("resize", onResize);
+      window.removeEventListener("resize", place);
     };
   }, [open]);
 
@@ -139,6 +143,31 @@ export interface FilterOption {
   key: string;
   label: string;
   count: number;
+}
+
+/** นับค่าที่ซ้ำกันเป็นตัวเลือก เรียงตามชื่อ (ข้ามค่าว่าง) */
+export function countOptions(values: Array<string | null | undefined>): FilterOption[] {
+  const counts = new Map<string, number>();
+  for (const v of values) {
+    const k = String(v || "").trim();
+    if (k && k !== "—") counts.set(k, (counts.get(k) || 0) + 1);
+  }
+  return Array.from(counts, ([key, count]) => ({ key, label: key, count })).sort((a, b) =>
+    a.label.localeCompare(b.label, "th")
+  );
+}
+
+export interface DateRange {
+  from: string;
+  to: string;
+}
+export const NO_RANGE: DateRange = { from: "", to: "" };
+
+/** อยู่ในช่วงวันที่หรือไม่ (ไม่เลือกช่วง = ผ่านทั้งหมด, เลือกช่วงแล้วไม่มีวันที่ = ไม่ผ่าน) */
+export function inRange(value: string | null | undefined, r: DateRange): boolean {
+  if (!r.from && !r.to) return true;
+  const d = String(value || "").slice(0, 10);
+  return Boolean(d) && (!r.from || d >= r.from) && (!r.to || d <= r.to);
 }
 
 /** รายการตัวเลือก: searchable = มีช่องค้นหาในรายการ, single = เลือกได้ทีละค่า */

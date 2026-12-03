@@ -41,6 +41,14 @@ import { StagingUploadView } from "./dashboard/StagingUploadView";
 import FreightView from "./dashboard/FreightView";
 import CompanyJobsView from "./dashboard/CompanyJobsView";
 import AdvanceImport from "./dashboard/AdvanceImport";
+import ColumnFilter, {
+  countOptions,
+  FilterDateRange,
+  FilterOptions,
+  FilterText,
+  inRange,
+  NO_RANGE,
+} from "./dashboard/ColumnFilter";
 import { withAdvanceState } from "@/lib/advance-parser";
 import { mergeFreightIntoJobs, withoutFreightJobs, type FreightDataset } from "@/lib/freight-parser";
 
@@ -60,6 +68,16 @@ import {
   ExternalLink,
   CheckCircle2,
 } from "lucide-react";
+
+/** ตัวกรองบนหัวคอลัมน์ของหน้าเงินทดรองจ่าย */
+const NO_ADV_FILTER = {
+  advNo: "",
+  jobNo: "",
+  payTo: [] as string[],
+  customer: [] as string[],
+  advDate: NO_RANGE,
+  clearDate: NO_RANGE,
+};
 
 /* ============================================================================
  * 1. TYPES & PAGE METADATA CONFIGURATION
@@ -223,6 +241,7 @@ export default function DashboardClient({
   const [freightQuery, setFreightQuery] = useState("");
   const [advState, setAdvState] = useState("all");
   const [advPage, setAdvPage] = useState(1);
+  const [advFilter, setAdvFilter] = useState(NO_ADV_FILTER);
   const [advSortDir, setAdvSortDir] = useState<"asc" | "desc">("desc");
   const advPageSize = 50;
 
@@ -254,12 +273,33 @@ export default function DashboardClient({
     return sum;
   }, [advanceRows]);
 
+  const { advPayToOptions, advCustomerOptions } = useMemo(
+    () => ({
+      advPayToOptions: countOptions(advanceRows.map((r) => r.payTo)),
+      advCustomerOptions: countOptions(advanceRows.map((r) => r.customer)),
+    }),
+    [advanceRows]
+  );
+  const updateAdvFilter = (patch: Partial<typeof NO_ADV_FILTER>) => {
+    setAdvFilter((p) => ({ ...p, ...patch }));
+    setAdvPage(1);
+  };
+  const advColumnFiltered = JSON.stringify(advFilter) !== JSON.stringify(NO_ADV_FILTER);
+  const hasAdvFilters = Boolean(advQ.trim()) || advState !== "all" || advColumnFiltered;
+
   const filteredAdvances = useMemo(() => {
+    const advKey = advFilter.advNo.replace(/\s+/g, "").toUpperCase();
+    const jobKey = advFilter.jobNo.replace(/\s+/g, "").toUpperCase();
     const trimmed = advQ.trim().toLowerCase();
     const compactLow = trimmed.replace(/\s+/g, "");
     return advanceRows
       .filter((r) => {
         if (advState === "uncleared" ? r.state === "cleared" : advState !== "all" && r.state !== advState) return false;
+        if (advKey && !r.advNo.toUpperCase().includes(advKey)) return false;
+        if (jobKey && ![r.jobNo, r.joinNo].some((v) => String(v || "").toUpperCase().includes(jobKey))) return false;
+        if (advFilter.payTo.length > 0 && !advFilter.payTo.includes(r.payTo)) return false;
+        if (advFilter.customer.length > 0 && !advFilter.customer.includes(r.customer)) return false;
+        if (!inRange(r.advDate, advFilter.advDate) || !inRange(r.clearDate, advFilter.clearDate)) return false;
         if (trimmed) {
           return [
             r.advNo, r.jobNo, r.joinNo, r.obl, r.hbl,
@@ -274,7 +314,7 @@ export default function DashboardClient({
       .sort((a, b) =>
         advSortDir === "desc" ? b.advNo.localeCompare(a.advNo) : a.advNo.localeCompare(b.advNo)
       );
-  }, [advanceRows, advState, advQ, advSortDir]);
+  }, [advanceRows, advState, advQ, advSortDir, advFilter]);
 
   /* ==========================================================================
    * 4. KEYBOARD SHORTCUTS
@@ -631,6 +671,34 @@ export default function DashboardClient({
                     <span className="text-xs font-medium text-slate-500">
                       พบ <strong className="text-slate-900 font-bold tabular-nums">{fmtNum(filteredAdvances.length)}</strong> รายการ
                     </span>
+                    {hasAdvFilters && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAdvQ("");
+                          setAdvState("all");
+                          setAdvFilter(NO_ADV_FILTER);
+                          setAdvPage(1);
+                        }}
+                        className="h-9 px-3 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold cursor-pointer"
+                      >
+                        ล้างตัวกรอง
+                      </button>
+                    )}
+                    <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500">
+                      เรียงตาม:
+                      <select
+                        value={advSortDir}
+                        onChange={(e) => {
+                          setAdvSortDir(e.target.value as "asc" | "desc");
+                          setAdvPage(1);
+                        }}
+                        className="h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-[#073766] cursor-pointer"
+                      >
+                        <option value="desc">ใหม่สุดก่อน (Adv. No)</option>
+                        <option value="asc">เก่าสุดก่อน (Adv. No)</option>
+                      </select>
+                    </label>
                   </div>
 
                   <AdvanceImport onImported={setAdvances} showToast={showToast} />
@@ -641,31 +709,129 @@ export default function DashboardClient({
                     <thead>
                       <tr className="bg-[#f4f2ee] border-b border-slate-200 text-[12px] font-bold text-slate-700 whitespace-nowrap">
                         <th className="py-3.5 px-4">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setAdvSortDir((d) => (d === "desc" ? "asc" : "desc"));
+                          <ColumnFilter
+                            label="Adv. No"
+                            active={Boolean(advFilter.advNo.trim())}
+                            onClear={() => updateAdvFilter({ advNo: "" })}
+                          >
+                            <FilterText
+                              value={advFilter.advNo}
+                              onChange={(v) => updateAdvFilter({ advNo: v })}
+                              placeholder="เลข AV เช่น AV2611"
+                            />
+                          </ColumnFilter>
+                        </th>
+                        <th className="py-3.5 px-3">
+                          <ColumnFilter
+                            label="Job No"
+                            active={Boolean(advFilter.jobNo.trim())}
+                            onClear={() => updateAdvFilter({ jobNo: "" })}
+                          >
+                            <FilterText
+                              value={advFilter.jobNo}
+                              onChange={(v) => updateAdvFilter({ jobNo: v })}
+                              placeholder="เลขงานหรือเลข Join"
+                            />
+                          </ColumnFilter>
+                        </th>
+                        <th className="py-3.5 px-4">
+                          <ColumnFilter
+                            label="ผู้รับเงิน / Shipping (Pay To)"
+                            active={advFilter.payTo.length > 0}
+                            onClear={() => updateAdvFilter({ payTo: [] })}
+                          >
+                            <FilterOptions
+                              searchable
+                              options={advPayToOptions}
+                              selected={advFilter.payTo}
+                              onToggle={(k) =>
+                                updateAdvFilter({
+                                  payTo: advFilter.payTo.includes(k)
+                                    ? advFilter.payTo.filter((x) => x !== k)
+                                    : [...advFilter.payTo, k],
+                                })
+                              }
+                            />
+                          </ColumnFilter>
+                        </th>
+                        <th className="py-3.5 px-4">
+                          <ColumnFilter
+                            label="ลูกค้า (Customer)"
+                            active={advFilter.customer.length > 0}
+                            onClear={() => updateAdvFilter({ customer: [] })}
+                          >
+                            <FilterOptions
+                              searchable
+                              options={advCustomerOptions}
+                              selected={advFilter.customer}
+                              onToggle={(k) =>
+                                updateAdvFilter({
+                                  customer: advFilter.customer.includes(k)
+                                    ? advFilter.customer.filter((x) => x !== k)
+                                    : [...advFilter.customer, k],
+                                })
+                              }
+                            />
+                          </ColumnFilter>
+                        </th>
+                        <th className="py-3.5 px-3">
+                          <ColumnFilter
+                            label="วันที่เบิก"
+                            active={Boolean(advFilter.advDate.from || advFilter.advDate.to)}
+                            onClear={() => updateAdvFilter({ advDate: NO_RANGE })}
+                          >
+                            <FilterDateRange
+                              from={advFilter.advDate.from}
+                              to={advFilter.advDate.to}
+                              onChange={(from, to) => updateAdvFilter({ advDate: { from, to } })}
+                            />
+                          </ColumnFilter>
+                        </th>
+                        <th className="py-3.5 px-3">
+                          <ColumnFilter
+                            label="วันที่เคลียร์ / Clear No"
+                            active={Boolean(advFilter.clearDate.from || advFilter.clearDate.to)}
+                            onClear={() => updateAdvFilter({ clearDate: NO_RANGE })}
+                          >
+                            <FilterDateRange
+                              from={advFilter.clearDate.from}
+                              to={advFilter.clearDate.to}
+                              onChange={(from, to) => updateAdvFilter({ clearDate: { from, to } })}
+                            />
+                          </ColumnFilter>
+                        </th>
+                        <th className="py-3.5 px-3">RV/AV &amp; Batch</th>
+                        <th className="py-3.5 px-3">
+                          <ColumnFilter
+                            label="สถานะ"
+                            active={advState !== "all"}
+                            onClear={() => {
+                              setAdvState("all");
                               setAdvPage(1);
                             }}
-                            className="inline-flex items-center gap-1.5 text-slate-800 hover:text-[#ea580c] cursor-pointer"
                           >
-                            <span>Adv. No {advSortDir === "desc" ? "↓" : "↑"}</span>
-                          </button>
+                            <FilterOptions
+                              single
+                              options={[
+                                { key: "uncleared", label: "ยังไม่เคลียร์", count: advSummary.uncleared },
+                                { key: "overdue", label: "ยังไม่เคลียร์ เกิน 5 วัน", count: advSummary.overdue },
+                                { key: "cleared", label: "เคลียร์แล้ว", count: advSummary.cleared },
+                              ]}
+                              selected={[advState]}
+                              onToggle={(k) => {
+                                setAdvState(advState === k ? "all" : k);
+                                setAdvPage(1);
+                              }}
+                            />
+                          </ColumnFilter>
                         </th>
-                        <th className="py-3.5 px-3">Job No</th>
-                        <th className="py-3.5 px-4">ผู้รับเงิน / Shipping (Pay To)</th>
-                        <th className="py-3.5 px-4">ลูกค้า (Customer)</th>
-                        <th className="py-3.5 px-3">วันที่เบิก</th>
-                        <th className="py-3.5 px-3">Clear No / วันที่เคลียร์</th>
-                        <th className="py-3.5 px-3">RV/AV &amp; Batch</th>
-                        <th className="py-3.5 px-3">สถานะ</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#dce2e8] text-[13px] tabular-nums">
                       {pagedAdv.length === 0 && (
                         <tr>
                           <td colSpan={8} className="py-12 px-4 text-center text-[#526275]">
-                            {!advQ.trim() && advSummary.uncleared === 0 && (advState === "uncleared" || advState === "overdue")
+                            {!advQ.trim() && !advColumnFiltered && advSummary.uncleared === 0 && (advState === "uncleared" || advState === "overdue")
                               ? "ยังไม่มีรายการที่ยังไม่เคลียร์ในระบบ — อัปโหลด Advance Report ที่ออกแบบรวมทุกสถานะ เพื่อให้รายการเหล่านี้ขึ้น"
                               : "ไม่พบรายการที่ตรงกับเงื่อนไข"}
                           </td>
