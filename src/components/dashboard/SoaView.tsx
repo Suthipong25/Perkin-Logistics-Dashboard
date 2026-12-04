@@ -4,7 +4,7 @@
  * ============================================================================
  * SOA — Statement of Account (Overseas Agents AR & AP)
  * ============================================================================
- * Tabs: Summary · Payable (CN) · Receivable (DB) · Aging · Forecast
+ * Tabs: All Data (ทุกแถวใน RAW DATA แยก CN/DB/PAID) · Summary · Payable (CN) · Receivable (DB) · Aging · Forecast
  * คลิกชื่อบริษัทเพื่อดู Agent Statement
  * โหลดข้อมูลจาก /api/soa เมื่อเปิดหน้านี้เท่านั้น (ไม่ฝังมากับหน้าอื่น)
  * ============================================================================
@@ -25,7 +25,8 @@ import {
 import { fmtDate, fmtNum } from "@/lib/dashboard-helpers";
 import ColumnFilter, { countOptions, FilterOptions, FilterText } from "./ColumnFilter";
 
-type Tab = "summary" | "payable" | "receivable" | "aging" | "forecast";
+type Section = "all" | "CN" | "DB" | "PAID";
+type Tab = "rows" | "summary" | "payable" | "receivable" | "aging" | "forecast";
 type Status = "open" | "settled" | "all";
 type Preview = {
   fileName: string;
@@ -35,11 +36,18 @@ type Preview = {
 type Cell = string | number;
 
 const TABS: { id: Tab; label: string }[] = [
+  { id: "rows", label: "All Data" },
   { id: "summary", label: "Summary" },
   { id: "payable", label: "Payable (CN)" },
   { id: "receivable", label: "Receivable (DB)" },
   { id: "aging", label: "Aging" },
   { id: "forecast", label: "Forecast" },
+];
+const SECTIONS: { id: Section; label: string; hint: string }[] = [
+  { id: "all", label: "All", hint: "ทุกแถวตามลำดับในไฟล์" },
+  { id: "CN", label: "CN", hint: "เราเป็นหนี้เขา" },
+  { id: "DB", label: "DB", hint: "เราเป็นเจ้าหนี้ ลูกค้าค้างชำระเรา" },
+  { id: "PAID", label: "PAID", hint: "จ่ายหนี้แล้ว" },
 ];
 const AGING = ["Current Month", "1 Month", "2 Months", "3+ Months"];
 const PAGE_SIZE = 50;
@@ -56,7 +64,7 @@ export default function SoaView({ showToast }: { showToast: (msg: string) => voi
   const [snapshot, setSnapshot] = useState<SoaSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [tab, setTab] = useState<Tab>("summary");
+  const [tab, setTab] = useState<Tab>("rows");
   const [agent, setAgent] = useState<string | null>(null);
   const [status, setStatus] = useState<Status>("open");
   const [agents, setAgents] = useState<string[]>([]);
@@ -64,6 +72,7 @@ export default function SoaView({ showToast }: { showToast: (msg: string) => voi
   const [jobQ, setJobQ] = useState("");
   const [months, setMonths] = useState<string[]>([]);
   const [page, setPage] = useState(1);
+  const [section, setSection] = useState<Section>("all");
   const [showWarnings, setShowWarnings] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -99,6 +108,7 @@ export default function SoaView({ showToast }: { showToast: (msg: string) => voi
     setDocQ("");
     setJobQ("");
     setMonths([]);
+    setSection("all");
     setPage(1);
   };
   const changeTab = (t: Tab) => {
@@ -158,16 +168,44 @@ export default function SoaView({ showToast }: { showToast: (msg: string) => voi
       .sort((a, b) => a.kind.localeCompare(b.kind) || b.total - a.total);
   }, [docs, agents, today]);
 
+  /* ---------- All Data: ทุกแถวของ RAW DATA ไม่รวมยอด ---------- */
+  const lines = useMemo(() => {
+    const open = new Set(docs.filter((d) => d.open).map((d) => JSON.stringify([d.agent, d.docNo, d.jobNo])));
+    return (snapshot?.entries ?? []).map((e) => ({
+      ...e,
+      monthLabel: periodLabel(e.year && e.month ? `${e.year}-${String(e.month).padStart(2, "0")}` : ""),
+      unpaid: e.type !== "PAID" && open.has(JSON.stringify([e.agent, e.docNo, e.jobNo])),
+    }));
+  }, [snapshot, docs]);
+  const matchedLines = useMemo(() => {
+    const dk = docQ.trim().toUpperCase();
+    const jk = jobQ.trim().toUpperCase();
+    return lines.filter(
+      (e) =>
+        (agents.length === 0 || agents.includes(e.agent)) &&
+        (months.length === 0 || months.includes(e.monthLabel)) &&
+        (!dk || e.docNo.toUpperCase().includes(dk)) &&
+        (!jk || e.jobNo.toUpperCase().includes(jk))
+    );
+  }, [lines, agents, months, docQ, jobQ]);
+  const shownLines = section === "all" ? matchedLines : matchedLines.filter((e) => e.type === section);
+
   const totalPages = Math.max(1, Math.ceil(filteredDocs.length / PAGE_SIZE));
   const curPage = Math.min(page, totalPages);
   const pagedDocs = agent ? filteredDocs : filteredDocs.slice((curPage - 1) * PAGE_SIZE, curPage * PAGE_SIZE);
-  const filtered = agents.length > 0 || months.length > 0 || Boolean(docQ || jobQ) || status !== (agent ? "all" : "open");
+  const filtered = agents.length > 0 || months.length > 0 || Boolean(docQ || jobQ) || section !== "all" || status !== (agent ? "all" : "open");
 
   /* ---------- Export Excel: ส่งออกตารางที่กำลังแสดง ---------- */
   async function exportExcel() {
     let rows: Record<string, Cell>[];
     let name: string = agent ? `Statement ${agent}` : TABS.find((t) => t.id === tab)!.label;
-    if (!agent && tab === "summary") {
+    if (!agent && tab === "rows") {
+      if (section !== "all") name = `${name} ${section}`;
+      rows = shownLines.map((e) => ({
+        "Supplier Name": e.agent, "DB/CR No": e.docNo, "Job No.": e.jobNo, Year: e.year, Month: e.month,
+        Amount: e.amount, Type: e.type, UN: e.unpaid ? "UN" : "", "Paid Date": e.paidDate,
+      }));
+    } else if (!agent && tab === "summary") {
       rows = filteredAgents.map((r) => ({
         "Agent Name": r.agent, "Payable (CN)": r.payable, "Receivable (DB)": r.receivable,
         "Net Balance": r.net, "Open Documents": r.openDocs, "Oldest Month": periodLabel(r.oldest),
@@ -213,7 +251,7 @@ export default function SoaView({ showToast }: { showToast: (msg: string) => voi
         setError("");
         setFile(null);
         setPreview(null);
-        changeTab("summary");
+        changeTab("rows");
         showToast("บันทึกข้อมูล SOA แล้ว");
       } else {
         setFile(f);
@@ -308,6 +346,24 @@ export default function SoaView({ showToast }: { showToast: (msg: string) => voi
               </button>
             ))}
           </div>
+          {!agent && tab === "rows" && (
+            <div role="group" aria-label="Type" className="inline-flex flex-wrap gap-1">
+              {SECTIONS.map((x) => (
+                <button
+                  key={x.id}
+                  type="button"
+                  title={x.hint}
+                  aria-pressed={section === x.id}
+                  onClick={() => setSection(x.id)}
+                  className={`h-9 px-3 rounded-lg border text-xs font-semibold tabular-nums cursor-pointer ${
+                    section === x.id ? "border-[#f56a22] bg-[#fff4ee] text-[#b4460f]" : "border-slate-200 bg-white text-slate-600"
+                  }`}
+                >
+                  {x.label} {fmtNum(x.id === "all" ? matchedLines.length : matchedLines.filter((e) => e.type === x.id).length)}
+                </button>
+              ))}
+            </div>
+          )}
           {(showDocs || tab === "summary") && (
             <select
               aria-label="Status"
@@ -429,6 +485,42 @@ export default function SoaView({ showToast }: { showToast: (msg: string) => voi
                 ),
               }}
             />
+          ) : tab === "rows" ? (
+            <Table
+              head={[
+                "#",
+                agentFilter(lines.map((e) => e.agent)),
+                textFilter("DB/CR No", docQ, setDocQ, "เลขเอกสาร เช่น CN6911"),
+                textFilter("Job No.", jobQ, setJobQ, "เลขงาน เช่น SI2611"),
+                <ColumnFilter key="month" label="Month" active={months.length > 0} onClear={() => setMonths([])}>
+                  <FilterOptions
+                    options={countOptions(lines.map((e) => e.monthLabel)).sort((a, b) => Date.parse(`1 ${b.key}`) - Date.parse(`1 ${a.key}`))}
+                    selected={months}
+                    onToggle={(k) => setMonths((p) => toggle(p, k))}
+                  />
+                </ColumnFilter>,
+                "Amount",
+                "Type",
+                "UN",
+                "Paid Date",
+              ]}
+              right={[5]}
+              empty={shownLines.length === 0}
+            >
+              {shownLines.map((e, i) => (
+                <tr key={i} className="hover:bg-slate-50">
+                  <Td><span className="text-slate-400">{i + 1}</span></Td>
+                  <Td><AgentLink name={e.agent} onClick={openStatement} /></Td>
+                  <Td><span className="font-mono font-semibold">{e.docNo}</span></Td>
+                  <Td><span className="font-mono">{e.jobNo}</span></Td>
+                  <Td>{e.monthLabel}</Td>
+                  <Td right><b className={e.type === "PAID" ? "text-slate-700" : e.type === "CN" ? "text-[#c9252d]" : "text-[#0d7a5f]"}>{money(e.amount)}</b></Td>
+                  <Td><KindBadge kind={e.type} /></Td>
+                  <Td>{e.unpaid ? <span className="font-bold text-amber-700">UN</span> : ""}</Td>
+                  <Td>{dates(e.paidDate)}</Td>
+                </tr>
+              ))}
+            </Table>
           ) : tab === "summary" ? (
             <Table head={[agentFilter(byAgent.map((r) => r.agent)), "Payable (CN)", "Receivable (DB)", "Net Balance", "Documents", "Oldest Month"]} right={[1, 2, 3, 4]} empty={filteredAgents.length === 0}>
               {filteredAgents.map((r) => (
@@ -486,6 +578,12 @@ export default function SoaView({ showToast }: { showToast: (msg: string) => voi
             </Table>
           )}
         </div>
+
+        {!agent && tab === "rows" && snapshot && (
+          <p className="px-4 py-3 border-t border-slate-200 text-xs text-slate-600">
+            แสดง {fmtNum(shownLines.length)} จาก {fmtNum(lines.length)} แถว · CN = เราเป็นหนี้เขา · DB = ลูกค้าค้างชำระเรา · PAID = จ่ายหนี้แล้ว · UN = ยังไม่ชำระ
+          </p>
+        )}
 
         {showDocs && snapshot && (
           <div className="px-4 py-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
@@ -602,9 +700,9 @@ function AgentLink({ name, onClick }: { name: string; onClick: (n: string) => vo
   );
 }
 
-function KindBadge({ kind }: { kind: "CN" | "DB" }) {
+function KindBadge({ kind }: { kind: "CN" | "DB" | "PAID" }) {
   return (
-    <span className={`inline-block px-1.5 py-0.5 rounded border text-[10.5px] font-bold ${kind === "CN" ? "bg-rose-50 text-rose-700 border-rose-200" : "bg-emerald-50 text-emerald-700 border-emerald-200"}`}>
+    <span className={`inline-block px-1.5 py-0.5 rounded border text-[10.5px] font-bold ${kind === "CN" ? "bg-rose-50 text-rose-700 border-rose-200" : kind === "DB" ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-slate-100 text-slate-700 border-slate-200"}`}>
       {kind}
     </span>
   );
