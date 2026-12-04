@@ -12,6 +12,7 @@ import {
   fetchAdvancesFromPostgres,
   fetchFreightFromPostgres,
   fetchJobsFromPostgres,
+  fetchSoaSnapshot,
   fetchTransportFromPostgres,
   getDbPool,
 } from "@/lib/db";
@@ -38,11 +39,13 @@ export default async function HomePage({
     edit?: string;
   };
 }) {
-  const [pgJobs, pgTransport, pgAdvances, pgFreight] = await Promise.all([
+  // เปิดหน้า SOA ตรง ๆ: ดึงไปพร้อมข้อมูลอื่นเลย ไม่ต้องรอหน้าโหลดเสร็จแล้วค่อยเรียก /api/soa
+  const [pgJobs, pgTransport, pgAdvances, pgFreight, soa] = await Promise.all([
     fetchJobsFromPostgres(),
     fetchTransportFromPostgres(),
     fetchAdvancesFromPostgres(),
     fetchFreightFromPostgres(),
+    searchParams?.page === "soa" ? fetchSoaSnapshot() : null,
   ]);
 
   // ตั้งค่าฐานข้อมูลไว้แต่ดึงไม่ได้ = หน้าเว็บกำลังแสดงข้อมูลสำรองจากไฟล์ ต้องแจ้งผู้ใช้
@@ -75,6 +78,7 @@ export default async function HomePage({
 
   return (
     <DashboardClient
+      initialSoa={soa?.ok ? soa.snapshot : undefined}
       initialJobs={jobs}
       initialTransport={transport}
       quality={quality}

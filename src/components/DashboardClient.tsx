@@ -41,6 +41,7 @@ import { StagingUploadView } from "./dashboard/StagingUploadView";
 import FreightView from "./dashboard/FreightView";
 import CompanyJobsView from "./dashboard/CompanyJobsView";
 import SoaView from "./dashboard/SoaView";
+import type { SoaSnapshot } from "@/lib/soa-parser";
 import AdvanceImport from "./dashboard/AdvanceImport";
 import ColumnFilter, {
   countOptions,
@@ -135,6 +136,8 @@ const PAGE_META: Record<PageKey, { title: string; sub: string }> = {
 };
 
 interface DashboardClientProps {
+  /** มีค่าเมื่อเปิดหน้า SOA ตรง ๆ */
+  initialSoa?: SoaSnapshot | null;
   /** รายการงานทั้งหมดเริ่มต้นที่โหลดจาก Server Components */
   initialJobs: JobRecord[];
   /** รายการเที่ยวรถเริ่มต้น */
@@ -162,6 +165,7 @@ interface DashboardClientProps {
 export default function DashboardClient({
   initialJobs,
   initialTransport,
+  initialSoa,
   quality,
   initialAdvances,
   initialQualityAlerts,
@@ -977,7 +981,7 @@ export default function DashboardClient({
           )}
 
           {/* VIEW: Statement of Account */}
-          {page === "soa" && <SoaView showToast={showToast} />}
+          {page === "soa" && <SoaView showToast={showToast} initial={initialSoa} />}
 
           {/* VIEW: จำนวนงานรายบริษัท */}
           {page === "companies" && (

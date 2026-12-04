@@ -60,9 +60,13 @@ const periodLabel = (p: string) => (p ? `${MONTHS[Number(p.slice(5, 7)) - 1]} ${
 const dates = (s: string) => (s ? s.split(", ").map((d) => (/^\d{4}-/.test(d) ? fmtDate(d) : d)).join(", ") : "—");
 const toggle = (list: string[], k: string) => (list.includes(k) ? list.filter((x) => x !== k) : [...list, k]);
 
-export default function SoaView({ showToast }: { showToast: (msg: string) => void }) {
-  const [snapshot, setSnapshot] = useState<SoaSnapshot | null>(null);
-  const [loading, setLoading] = useState(true);
+/** ข้อมูลชุดล่าสุดที่เบราว์เซอร์เคยได้ — กลับมาหน้านี้แสดงได้ทันที (เขียนค่าใน effect เท่านั้น จึงไม่ค้างฝั่ง server) */
+let lastSnapshot: SoaSnapshot | null | undefined;
+
+export default function SoaView({ showToast, initial }: { showToast: (msg: string) => void; initial?: SoaSnapshot | null }) {
+  const [start] = useState(() => (lastSnapshot !== undefined ? lastSnapshot : initial));
+  const [snapshot, setSnapshot] = useState<SoaSnapshot | null>(start ?? null);
+  const [loading, setLoading] = useState(start === undefined);
   const [error, setError] = useState("");
   const [tab, setTab] = useState<Tab>("rows");
   const [agent, setAgent] = useState<string | null>(null);
@@ -81,15 +85,27 @@ export default function SoaView({ showToast }: { showToast: (msg: string) => voi
   const today = new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);
 
   useEffect(() => {
+    // ได้ข้อมูลมาพร้อมหน้าแล้ว ไม่ต้องดึงซ้ำ
+    if (lastSnapshot === undefined && initial !== undefined) {
+      lastSnapshot = initial;
+      return;
+    }
     let alive = true;
     fetch("/api/soa", { cache: "no-store" })
       .then((r) => r.json())
       .then((d) => {
         if (!alive) return;
-        if (d.ok) setSnapshot(d.snapshot);
-        else setError(d.error || "โหลดข้อมูลไม่สำเร็จ");
+        if (d.ok) {
+          lastSnapshot = d.snapshot;
+          setSnapshot(d.snapshot);
+        } else if (start === undefined) setError(d.error || "โหลดข้อมูลไม่สำเร็จ");
+        else showToast("อัปเดตข้อมูล SOA ไม่สำเร็จ แสดงข้อมูลที่โหลดไว้ก่อนหน้า");
       })
-      .catch(() => alive && setError("โหลดข้อมูลไม่สำเร็จ"))
+      .catch(() => {
+        if (!alive) return;
+        if (start === undefined) setError("โหลดข้อมูลไม่สำเร็จ");
+        else showToast("อัปเดตข้อมูล SOA ไม่สำเร็จ แสดงข้อมูลที่โหลดไว้ก่อนหน้า");
+      })
       .finally(() => alive && setLoading(false));
     return () => {
       alive = false;
@@ -247,6 +263,7 @@ export default function SoaView({ showToast }: { showToast: (msg: string) => voi
       const d = await res.json().catch(() => ({}));
       if (!res.ok || !d.ok) throw new Error(d.error || `HTTP ${res.status}`);
       if (apply) {
+        lastSnapshot = d.snapshot;
         setSnapshot(d.snapshot);
         setError("");
         setFile(null);
