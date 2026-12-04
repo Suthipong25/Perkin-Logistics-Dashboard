@@ -202,6 +202,19 @@ export function summarize(docs: SoaDocument[]) {
   };
 }
 
+/** สรุปยอดรวมแบบหักกลบรายบริษัท (ตรงกับชีต NET ใน Excel: SUMIF < 0 / > 0) */
+export function summarizeByAgent(rows: SoaAgentRow[]) {
+  const payable = round(rows.filter((r) => r.net < -0.004).reduce((s, r) => s - r.net, 0));
+  const receivable = round(rows.filter((r) => r.net > 0.004).reduce((s, r) => s + r.net, 0));
+  return {
+    payable,
+    receivable,
+    net: round(receivable - payable),
+    payableAgents: rows.filter((r) => r.net < -0.004).length,
+    receivableAgents: rows.filter((r) => r.net > 0.004).length,
+  };
+}
+
 export function agentRows(docs: SoaDocument[]): SoaAgentRow[] {
   const map = new Map<string, SoaDocument[]>();
   for (const d of docs) {

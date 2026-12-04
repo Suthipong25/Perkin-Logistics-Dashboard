@@ -6,7 +6,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import * as XLSX from "xlsx";
 import { fetchSoaSnapshot, insertSoaSnapshot } from "@/lib/db";
-import { buildDocuments, parseForecast, parseRawData, SoaData, summarize } from "@/lib/soa-parser";
+import { agentRows, buildDocuments, parseForecast, parseRawData, SoaData, summarizeByAgent } from "@/lib/soa-parser";
 
 export const dynamic = "force-dynamic";
 
@@ -44,7 +44,7 @@ export async function POST(req: NextRequest) {
 
     const current = await fetchSoaSnapshot();
     if (!current.ok) return fail(current.error, 503);
-    const describe = (d: SoaData) => ({ rows: d.entries.length, ...summarize(buildDocuments(d)) });
+    const describe = (d: SoaData) => ({ rows: d.entries.length, ...summarizeByAgent(agentRows(buildDocuments(d))) });
     const preview = {
       fileName: file.name,
       next: describe(data),

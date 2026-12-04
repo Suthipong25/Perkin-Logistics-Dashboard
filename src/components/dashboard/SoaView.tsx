@@ -20,6 +20,7 @@ import {
   SoaSnapshot,
   soaWarnings,
   summarize,
+  summarizeByAgent,
   unbilledForecast,
 } from "@/lib/soa-parser";
 import { fmtDate, fmtNum } from "@/lib/dashboard-helpers";
@@ -30,7 +31,7 @@ type Tab = "rows" | "summary" | "payable" | "receivable" | "aging" | "forecast";
 type Status = "open" | "settled" | "all";
 type Preview = {
   fileName: string;
-  next: { rows: number; payable: number; receivable: number; net: number; payableDocs: number; receivableDocs: number };
+  next: { rows: number; payable: number; receivable: number; net: number };
   current: Preview["next"] | null;
 };
 type Cell = string | number;
@@ -113,8 +114,9 @@ export default function SoaView({ showToast, initial }: { showToast: (msg: strin
   }, []);
 
   const docs = useMemo(() => (snapshot ? buildDocuments(snapshot) : []), [snapshot]);
-  const totals = useMemo(() => summarize(docs), [docs]);
+  const docTotals = useMemo(() => summarize(docs), [docs]);
   const byAgent = useMemo(() => agentRows(docs), [docs]);
+  const totals = useMemo(() => summarizeByAgent(byAgent), [byAgent]);
   const warnings = useMemo(() => (snapshot ? soaWarnings(snapshot, today) : []), [snapshot, today]);
   const forecast = useMemo(() => (snapshot ? unbilledForecast(snapshot) : []), [snapshot]);
 
@@ -315,10 +317,10 @@ export default function SoaView({ showToast, initial }: { showToast: (msg: strin
     <div className="space-y-4">
       {/* KPI */}
       <section className="grid grid-cols-2 xl:grid-cols-4 gap-3">
-        <Kpi label="Total Payable (CN)" value={snapshot ? money(totals.payable) : "—"} sub={`เราต้องจ่าย · ${fmtNum(totals.payableDocs)} ฉบับ`} color="text-[#c9252d]" />
-        <Kpi label="Total Receivable (DB)" value={snapshot ? money(totals.receivable) : "—"} sub={`เราต้องรับ · ${fmtNum(totals.receivableDocs)} ฉบับ`} color="text-[#0d7a5f]" />
+        <Kpi label="Total Payable (CN)" value={snapshot ? money(totals.payable) : "—"} sub={`เราต้องจ่ายสุทธิ · ${fmtNum(totals.payableAgents)} บริษัท`} color="text-[#c9252d]" />
+        <Kpi label="Total Receivable (DB)" value={snapshot ? money(totals.receivable) : "—"} sub={`เราต้องรับสุทธิ · ${fmtNum(totals.receivableAgents)} บริษัท`} color="text-[#0d7a5f]" />
         <Kpi label="Net Balance" value={snapshot ? signed(totals.net) : "—"} sub={totals.net < 0 ? "สุทธิเราต้องจ่าย" : "สุทธิเราต้องรับ"} color={netColor(totals.net)} />
-        <Kpi label="Open Documents" value={snapshot ? fmtNum(totals.payableDocs + totals.receivableDocs) : "—"} sub={`จากทั้งหมด ${fmtNum(docs.length)} ฉบับ`} color="text-slate-900" />
+        <Kpi label="Open Documents" value={snapshot ? fmtNum(docTotals.payableDocs + docTotals.receivableDocs) : "—"} sub={`จากทั้งหมด ${fmtNum(docs.length)} ฉบับ`} color="text-slate-900" />
       </section>
 
       {snapshot && (
