@@ -210,7 +210,7 @@ export function StagingJobsTable({
               }`}
             >
               <ShieldCheck className="w-3.5 h-3.5" />
-              <span>ล็อคงานเก่า ({countLockedOld})</span>
+              <span>ล็อกงานเก่า ({countLockedOld})</span>
             </button>
             <button
               type="button"
@@ -290,9 +290,9 @@ export function StagingJobsTable({
           {countLockedOld > 0 && (
             <span
               className="text-[11px] px-2 py-0.5 rounded-full bg-amber-50 border border-amber-300 text-amber-800 font-medium"
-              title="ระบบล็อคอัตโนมัติ ป้องกันการเผลอนำเข้างานเดือนเก่าเพื่อไม่ให้ยอดเดือนก่อนหน้าบวม"
+              title="ระบบล็อกอัตโนมัติ ป้องกันการเผลอนำเข้างานเดือนเก่าเพื่อไม่ให้ยอดเดือนก่อนหน้าบวม"
             >
-              🛡️ ล็อคงานเก่า {countLockedOld} รายการ
+              🛡️ ล็อกงานเก่า {countLockedOld} รายการ
             </span>
           )}
         </div>
@@ -394,13 +394,13 @@ export function StagingJobsTable({
                     ) : r.isPastOrOld ? (
                       <span
                         className="inline-flex items-center gap-0.5 text-[11px] font-medium text-amber-800 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-300/80 cursor-not-allowed select-none"
-                        title={`ระบบล็อคอัตโนมัติ: งานย้อนหลังเดือนเก่า (${
+                        title={`ระบบล็อกอัตโนมัติ: งานย้อนหลังเดือนเก่า (${
                           r.etd?.slice(0, 7) ||
                           r.submitDate?.slice(0, 7) ||
                           "อดีต"
                         }) ไม่อนุญาตให้นำเข้า เพื่อป้องกันยอดเดือนเก่าบวม`}
                       >
-                        🛡️ ล็อค
+                        🛡️ ล็อก
                       </span>
                     ) : (
                       <span
@@ -442,10 +442,10 @@ export function StagingJobsTable({
                           r.etd?.slice(0, 7) ||
                           r.submitDate?.slice(0, 7) ||
                           "อดีต"
-                        }) — ล็อคป้องกันยอดบวม`}
+                        }) — ล็อกป้องกันยอดบวม`}
                       >
                         <span>
-                          🛡️ ล็อค: งานเก่า (
+                          🛡️ ล็อก: งานเก่า (
                           {r.etd?.slice(0, 7) ||
                             r.submitDate?.slice(0, 7) ||
                             "อดีต"}

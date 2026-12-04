@@ -37,7 +37,7 @@ import {
 import TrendChart, { SERIES_LIST } from "./TrendChart";
 import { FREIGHT_ROW_PREFIX } from "@/lib/freight-parser";
 
-// งาน Freight (AIR/OCEAN) ติดตามในแท็บของตัวเอง ไม่นำมาแสดงในคิวงานค้างของทะเบียนชิปเมนท์
+// งาน Freight (AIR/OCEAN) ติดตามในแท็บของตัวเอง ไม่นำมาแสดงในคิวงานค้างของทะเบียนชิปเมนต์
 const isFreightRow = (j: JobRecord) => (j.id || "").startsWith(FREIGHT_ROW_PREFIX);
 import { Calendar } from "lucide-react";
 import {
@@ -195,7 +195,7 @@ export default function OverviewView({
       : (monthOverdueJobs.length > 0 ? monthOverdueJobs.slice(0, 10) : allOverdueJobs.slice(0, 10));
 
     const allOverdueCount = allOverdueJobs.length;
-    // ชิปเมนท์ (ไม่รวมแถว Transport ในตารางงาน) + เที่ยวรถจากตารางเดินรถ
+    // ชิปเมนต์ (ไม่รวมแถว Transport ในตารางงาน) + เที่ยวรถจากตารางเดินรถ
     const transportCount = targetTrips.length;
     const shipmentCount = targetShipments.length;
     const totalWithTransport = shipmentCount + transportCount;
@@ -393,7 +393,7 @@ export default function OverviewView({
         </div>
       </div>
 
-      {/* SECTION 2: OPERATIONAL METRIC STRIP (ศูนย์ควบคุมชิปเมนท์ 4 เสาหลัก) */}
+      {/* SECTION 2: OPERATIONAL METRIC STRIP (ศูนย์ควบคุมชิปเมนต์ 4 เสาหลัก) */}
       <OverviewKpiCards stats={stats} onNavigateJobs={onNavigateJobs} />
 
       {/* SECTION 3: SERVICE BREAKDOWN (สัดส่วน 6 บริการหลัก: Bars vs Matrix) */}

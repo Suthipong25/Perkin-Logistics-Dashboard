@@ -1175,7 +1175,7 @@ export function parseUploadedExcelBuffer(
       totalRows: allTransportTrips.length,
       transportTrips: allTransportTrips,
       rows: [],
-      message: `ตรวจพบไฟล์นี้เป็น: รายงานการจองรถขนส่งในประเทศ (Inland Transport) ${allTransportTrips.length} เที่ยวรถ · แยกเข้าตารางเดินรถโดยเฉพาะ ไม่นับรวมในตัวเลขชิปเมนท์หลัก`,
+      message: `ตรวจพบไฟล์นี้เป็น: รายงานการจองรถขนส่งในประเทศ (Inland Transport) ${allTransportTrips.length} เที่ยวรถ · แยกเข้าตารางเดินรถโดยเฉพาะ ไม่นับรวมในตัวเลขชิปเมนต์หลัก`,
     };
   }
 

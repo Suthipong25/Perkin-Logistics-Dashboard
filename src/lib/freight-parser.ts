@@ -321,7 +321,7 @@ export function mergeFreight(existing: FreightRecord[], incoming: FreightRecord[
   return [...kept, ...merged];
 }
 
-/** id ของแถวที่แปลงจากงาน Freight (ใช้แยกออกจากงานในทะเบียนชิปเมนท์) */
+/** id ของแถวที่แปลงจากงาน Freight (ใช้แยกออกจากงานในทะเบียนชิปเมนต์) */
 export const FREIGHT_ROW_PREFIX = "freight:";
 
 /**
@@ -372,7 +372,7 @@ export function freightToJobRecord(r: FreightRecord): JobRecord {
 
 /**
  * รวมงานสำหรับหน้าภาพรวม: งาน Freight (SI/SE/AI/AE) ใช้ข้อมูลจากแท็บ AIR/OCEAN FREIGHT
- * แถวชิปเมนท์ที่เลขงานซ้ำกับงาน Freight จะถูกตัดออกเพื่อไม่นับซ้ำ (แถว Transport คงไว้)
+ * แถวชิปเมนต์ที่เลขงานซ้ำกับงาน Freight จะถูกตัดออกเพื่อไม่นับซ้ำ (แถว Transport คงไว้)
  */
 export function mergeFreightIntoJobs(jobs: JobRecord[], freight: FreightRecord[]): JobRecord[] {
   const ids = new Set(freight.map((r) => r.jobNo.toUpperCase()));
@@ -385,7 +385,7 @@ export function isFreightJobNo(jobNo: string | null | undefined): boolean {
   return /^(SI|SE|AI|AE)\d{8}$/i.test(String(jobNo || "").trim());
 }
 
-/** ตัดงาน Freight ออกจากทะเบียนชิปเมนท์ (แถว Transport ของงาน Freight คงไว้ เพราะเป็นเที่ยวรถ) */
+/** ตัดงาน Freight ออกจากทะเบียนชิปเมนต์ (แถว Transport ของงาน Freight คงไว้ เพราะเป็นเที่ยวรถ) */
 export function withoutFreightJobs(jobs: JobRecord[]): JobRecord[] {
   return jobs.filter((j) => j.service === "Transport" || !isFreightJobNo(j.jobNo));
 }

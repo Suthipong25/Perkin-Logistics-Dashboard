@@ -341,7 +341,7 @@ export const isSelectable = (r: StagingRecord): boolean => {
   return false;
 };
 
-/** คำนวณเฉพาะงานใหม่แท้ประจำงวดปัจจุบัน (พ.ย. 2026) โดยข้ามงานเดิมและล็อคงานเก่า */
+/** คำนวณเฉพาะงานใหม่แท้ประจำงวดปัจจุบัน (พ.ย. 2026) โดยข้ามงานเดิมและล็อกงานเก่า */
 export const computeSafeSelection = (records: StagingRecord[]): Set<string> => {
   const set = new Set<string>();
   for (const r of records) {

@@ -236,7 +236,7 @@ def run_sync():
                 hidden_sheet_alerts.append({
                     "name": s.attrib.get('name'),
                     "sheetId": s.attrib.get('sheetId'),
-                    "note": "ชีทนี้ถูกซ่อนไว้ใน Excel (สามารถคลิกขวาที่แท็บชีทเพื่อ Unhide ได้)"
+                    "note": "ชีตนี้ถูกซ่อนไว้ใน Excel (สามารถคลิกขวาที่แท็บชีตเพื่อ Unhide ได้)"
                 })
 
         sheet_specs = {
@@ -385,7 +385,7 @@ def run_sync():
                             "field": "ETD",
                             "excelDate": etd_iso or "-",
                             "correctedDate": bk['booking_date'],
-                            "reason": f"อ้างอิงวันที่แท้จริงจาก 2026 Booking Report (ชีท {bk['sheet']} แถว {bk['row']})"
+                            "reason": f"อ้างอิงวันที่แท้จริงจาก 2026 Booking Report (ชีต {bk['sheet']} แถว {bk['row']})"
                         }
                         if not etd_iso or etd_iso == "-":
                             missing_dates_alerts.append(entry)
@@ -588,7 +588,7 @@ def run_sync():
                 "jobNo": j_no,
                 "customer": locs[0].get('customer', ''),
                 "sheets": [{"sheet": l['sheet'], "row": l['row']} for l in locs],
-                "reason": f"พบรหัสงาน {j_no} ซ้ำกันใน {len(locs)} ตำแหน่ง: " + ", ".join(f"ชีท {l['sheet']} แถว {l['row']}" for l in locs)
+                "reason": f"พบรหัสงาน {j_no} ซ้ำกันใน {len(locs)} ตำแหน่ง: " + ", ".join(f"ชีต {l['sheet']} แถว {l['row']}" for l in locs)
             })
 
     # Save Jobs & Transport

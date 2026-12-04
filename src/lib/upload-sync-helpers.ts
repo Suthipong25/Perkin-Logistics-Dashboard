@@ -159,7 +159,7 @@ export function mergeStagingJobRows(prev: any, incoming: any) {
 }
 
 /**
- * อัปเดตข้อมูลงานชิปเมนท์ลงไฟล์ Mirror บนเครื่อง Local (data/jobs.json) พร้อมสำรองข้อมูล snapshot
+ * อัปเดตข้อมูลงานชิปเมนต์ลงไฟล์ Mirror บนเครื่อง Local (data/jobs.json) พร้อมสำรองข้อมูล snapshot
  */
 export async function syncJobsToLocalMirror(
   jobsToUpsert: JobRecord[],

@@ -1,5 +1,5 @@
 /**
- * จับคู่แถวจากไฟล์อัปโหลดกับงานเดิม — เลขงานซ้ำได้ (เช่น แถวชิปเมนท์กับแถว Transport ใช้เลขเดียวกัน)
+ * จับคู่แถวจากไฟล์อัปโหลดกับงานเดิม — เลขงานซ้ำได้ (เช่น แถวชิปเมนต์กับแถว Transport ใช้เลขเดียวกัน)
  * กติกา: ถ้าระบุแถวได้ไม่ชัดเจน ให้ตอบว่า ambiguous แล้วข้ามการอัปเดต ห้ามเดา
  */
 import { JobRecord } from "@/types/dashboard";
@@ -53,7 +53,7 @@ export function buildJobIndex(jobs: JobRecord[]): JobIndex {
   return index;
 }
 
-/** เลือกหนึ่งแถวจากหลายแถว (ใช้กับรายงานชิปเมนท์ ไม่ใช่รายงานเที่ยวรถ) */
+/** เลือกหนึ่งแถวจากหลายแถว (ใช้กับรายงานชิปเมนต์ ไม่ใช่รายงานเที่ยวรถ) */
 export function pickJobRow(rows: JobRecord[], hints: IncomingJobHints = {}): JobMatch {
   if (rows.length === 0) return { ambiguous: false };
   const shipments = rows.filter((j) => j.service !== "Transport");
@@ -75,7 +75,7 @@ export function pickJobRow(rows: JobRecord[], hints: IncomingJobHints = {}): Job
 }
 
 /**
- * ค้นตามเลขงาน/เลข Join ก่อน (กลุ่มที่มีแถวชิปเมนท์มาก่อน) แล้วจึงใช้ B/L เมื่อไม่พบเลขเลย
+ * ค้นตามเลขงาน/เลข Join ก่อน (กลุ่มที่มีแถวชิปเมนต์มาก่อน) แล้วจึงใช้ B/L เมื่อไม่พบเลขเลย
  */
 export function resolveJob(
   numberGroups: Array<JobRecord[] | undefined>,

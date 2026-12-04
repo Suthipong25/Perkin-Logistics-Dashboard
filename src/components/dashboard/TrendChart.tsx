@@ -15,7 +15,7 @@
  *    - AIR Import (แอร์ขาเข้า) - #8b5cf6
  *    - AIR Export (แอร์ขาออก) - #f56a22
  *    - Transport (งานรถขนส่ง) - #d97706
- *    - Freight (เฟรท) - #c07d53
+ *    - Freight (เฟรต) - #c07d53
  *    - งานรวมทั้งหมด (Total) - #071a2f
  * 3. แสดงตัวเลขจำนวนงานบนยอดแท่ง/เส้น (Data Labels) อ่านง่าย มีขอบขาวป้องกันการกลืน
  * 4. สเกลขยายเต็มความกว้างหน้าจอ (Full Width) กว้าง 1,120px x สูง 440px อ่านค่าได้สบายตา
@@ -98,8 +98,8 @@ export const SERIES_LIST: SeriesMeta[] = [
   { key: "airImport", label: "AIR Import", sub: "แอร์ขาเข้า", color: "#8b5cf6", strokeWidth: 2.4, labelOffsetY: -8 },
   { key: "airExport", label: "AIR Export", sub: "แอร์ขาออก", color: "#f56a22", strokeWidth: 2.4, labelOffsetY: 14 },
   { key: "transport", label: "Transport",  sub: "เที่ยวรถ",   color: "#d97706", strokeWidth: 2.4, dash: "4 3", labelOffsetY: -8 },
-  { key: "freight",   label: "Freight",    sub: "เฟรท",       color: "#c07d53", strokeWidth: 2.2, labelOffsetY: 14 },
-  { key: "total",     label: "งานชิปเมนท์รวม", sub: "Total",  color: "#071a2f", strokeWidth: 3.0, labelOffsetY: -12 },
+  { key: "freight",   label: "Freight",    sub: "เฟรต",       color: "#c07d53", strokeWidth: 2.2, labelOffsetY: 14 },
+  { key: "total",     label: "งานชิปเมนต์รวม", sub: "Total",  color: "#071a2f", strokeWidth: 3.0, labelOffsetY: -12 },
 ];
 
 export default function TrendChart({

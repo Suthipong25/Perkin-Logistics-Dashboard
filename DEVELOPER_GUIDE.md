@@ -148,7 +148,7 @@ psql -h aws-1-ap-northeast-1.pooler.supabase.com -p 5432 -U postgres.vdygytdzouv
 ```
 
 #### โครงสร้างตารางสำคัญ:
-- **`public.jobs`**: จัดเก็บข้อมูลชิปเมนท์หลักทั้งหมด (PK: `id` เช่น `Jan_4_SHAE26010002` หรือ `SHSI26060001`)
+- **`public.jobs`**: จัดเก็บข้อมูลชิปเมนต์หลักทั้งหมด (PK: `id` เช่น `Jan_4_SHAE26010002` หรือ `SHSI26060001`)
 - **`public.transport_trips`**: จัดเก็บข้อมูลเที่ยวรถ (PK: `trip_no` เช่น `TS26060228`)
 - **`public.job_history`**: ตาราง Audit Log สำหรับบันทึกทุกการแก้ไขฟิลด์
 - **`public.snapshots`**: สรุปตัวเลขสถิติและ Snapshot รายวัน
@@ -200,7 +200,7 @@ perkin-logistics-dashboard/
 │   │   └── page.tsx                      # Server Component หลักของ Dashboard
 │   ├── components/
 │   │   ├── DashboardClient.tsx           # Client Component รวมแท็บ, ตัวกรอง, การค้นหา
-│   │   ├── JobsTable.tsx                 # ตารางแสดงรายการงานชิปเมนท์
+│   │   ├── JobsTable.tsx                 # ตารางแสดงรายการงานชิปเมนต์
 │   │   ├── JobDetailDrawer.tsx           # หน้าต่างสไลด์ดูรายละเอียดและแก้ไขงาน
 │   │   ├── TransportView.tsx             # ตารางติดตามงานขนส่งและตู้สินค้า
 │   │   ├── AdvancesView.tsx              # หน้าจอติดตามเงินสำรองจ่าย Shipping
@@ -241,7 +241,7 @@ perkin-logistics-dashboard/
 
 ### Optimistic Concurrency Control (Version Locking)
 ใน [src/app/api/jobs/[jobNo]/route.ts](file:///c:/Users/User/Desktop/Fullstack/perkin-logistics-dashboard/src/app/api/jobs/[jobNo]/route.ts):
-- ทุกชิปเมนท์มีเลข `version` (จำนวนเต็ม)
+- ทุกชิปเมนต์มีเลข `version` (จำนวนเต็ม)
 - เมื่อส่งแก้ไข ต้องส่ง `expectedVersion` เข้ามา
 - หาก `expectedVersion !== currentVersion` ระบบจะตอบกลับ **HTTP 409 Conflict** ทันที เพื่อป้องกันการเซฟทับกันระหว่างพนักงาน 2 คน
 
@@ -271,7 +271,7 @@ perkin-logistics-dashboard/
   ```
 
 ### 2. `PATCH /api/jobs/[jobNo]`
-- **คำอธิบาย:** แก้ไขข้อมูลงานชิปเมนท์
+- **คำอธิบาย:** แก้ไขข้อมูลงานชิปเมนต์
 - **Headers:** `x-user-role: "ops" | "admin"`
 - **Body Example:**
   ```json

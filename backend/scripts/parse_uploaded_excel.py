@@ -712,7 +712,7 @@ def parse_file(file_path):
             "totalRows": len(all_transport_trips),
             "transportTrips": all_transport_trips,
             "rows": [],
-            "message": f"ตรวจพบไฟล์นี้เป็น: รายงานการจองรถขนส่งในประเทศ (Inland Transport) {len(all_transport_trips)} เที่ยวรถ · แยกเข้าตารางเดินรถโดยเฉพาะ ไม่นับรวมในตัวเลขชิปเมนท์หลัก"
+            "message": f"ตรวจพบไฟล์นี้เป็น: รายงานการจองรถขนส่งในประเทศ (Inland Transport) {len(all_transport_trips)} เที่ยวรถ · แยกเข้าตารางเดินรถโดยเฉพาะ ไม่นับรวมในตัวเลขชิปเมนต์หลัก"
         }
 
     return {

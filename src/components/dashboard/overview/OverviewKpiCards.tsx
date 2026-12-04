@@ -29,11 +29,11 @@ interface OverviewKpiCardsProps {
 export function OverviewKpiCards({ stats, onNavigateJobs }: OverviewKpiCardsProps) {
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-      {/* KPI 1: ปริมาณชิปเมนท์รวม */}
+      {/* KPI 1: ปริมาณชิปเมนต์รวม */}
       <div className="bg-white rounded-xl border border-slate-200/90 p-5 shadow-xs flex flex-col justify-between hover:border-slate-300 card-hover-lift animate-fade-in-up">
         <div>
           <div className="flex items-center justify-between text-xs text-slate-500 font-medium">
-            <span>ปริมาณชิปเมนท์รวม</span>
+            <span>ปริมาณชิปเมนต์รวม</span>
             <span className="text-[11px] font-mono text-slate-400">VOLUME</span>
           </div>
           <div className="mt-2 text-[38px] font-extrabold leading-tight tracking-tight num text-[#0c2340]">
@@ -41,7 +41,7 @@ export function OverviewKpiCards({ stats, onNavigateJobs }: OverviewKpiCardsProp
           </div>
           <div className="mt-1 text-xs text-slate-600 flex items-center gap-2">
             <span>
-              ชิปเมนท์หลัก{" "}
+              ชิปเมนต์หลัก{" "}
               <strong className="text-slate-900 font-semibold">
                 {fmtNum(stats.shipmentCount)}
               </strong>

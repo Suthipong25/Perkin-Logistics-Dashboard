@@ -6,7 +6,7 @@ Source of truth: SharePoint "2026 Booking Report.xlsx"
   - 1 แถวที่มีเลขงาน (ตามคอลัมน์ NO.) = 1 งาน  → ยอดต่อเดือนตรงกับไฟล์ (ม.ค. = 566)
   - ประเภทบริการอ่านจากคอลัมน์ Type: SHSI/SI, SHSE/SE, SHAI/AI, SHAE/AE, TS/SHT = Transport
   - สถานะอ่านจากคอลัมน์ STATUS JOB ของไฟล์นี้เท่านั้น
-JOB_Daily_2026 STATUS_Dashboard.xlsx ใช้เฉพาะชีท Transport → transport.json (หน้า Transport)
+JOB_Daily_2026 STATUS_Dashboard.xlsx ใช้เฉพาะชีต Transport → transport.json (หน้า Transport)
 =============================================================================
 """
 import zipfile, re, json, datetime, os, sys

@@ -84,10 +84,10 @@ export function StagingDropzone({
               <Sparkles className="w-4 h-4 text-amber-600 shrink-0" />
               <div>
                 <span className="font-bold text-[#102238]">
-                  โหมดซิงค์อัตโนมัติ (Auto-Apply on Drop)
+                  โหมดซิงก์อัตโนมัติ (Auto-Apply on Drop)
                 </span>
                 <p className="text-[11.5px] text-[#526275]">
-                  บันทึกและซิงค์ลงฐานข้อมูลทันทีเมื่อลากไฟล์วาง (ไม่ต้องรอกดยืนยันทีละขั้นตอน)
+                  บันทึกและซิงก์ลงฐานข้อมูลทันทีเมื่อลากไฟล์วาง (ไม่ต้องรอกดยืนยันทีละขั้นตอน)
                 </p>
               </div>
             </div>
@@ -215,7 +215,7 @@ export function StagingDropzone({
                     <span>
                       ตรวจสอบโครงสร้างไฟล์เรียบร้อย ·{" "}
                       {stagingTransport && stagingData
-                        ? "ชุดข้อมูลแบบผสม (ขนส่งในประเทศ + ชิปเมนท์หลัก)"
+                        ? "ชุดข้อมูลแบบผสม (ขนส่งในประเทศ + ชิปเมนต์หลัก)"
                         : stagingTransport
                         ? "โหมดตรวจสอบเที่ยวรถขนส่ง (Inland Transport)"
                         : "นโยบายรักษาความถูกต้องเปิดทำงาน"}
@@ -257,7 +257,7 @@ export function StagingDropzone({
                         <div className="font-semibold text-slate-800 flex items-center gap-1.5">
                           <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
                           <span>
-                            ข้อมูลชิปเมนท์หลัก (Shipping / FWD): {stagingData.length} งาน
+                            ข้อมูลชิปเมนต์หลัก (Shipping / FWD): {stagingData.length} งาน
                           </span>
                         </div>
                         <div className="flex flex-wrap gap-2 text-[11.5px]">
@@ -278,7 +278,7 @@ export function StagingDropzone({
                           )}
                           {countLockedOld > 0 && (
                             <span className="text-amber-800 font-bold bg-amber-100/70 px-1.5 py-0.5 rounded border border-amber-300/80">
-                              🛡️ {countLockedOld} งานเก่าล็อคไว้
+                              🛡️ {countLockedOld} งานเก่าล็อกไว้
                             </span>
                           )}
                           <span className="text-slate-600 font-bold bg-white px-1.5 py-0.5 rounded border border-slate-200">
@@ -297,7 +297,7 @@ export function StagingDropzone({
               <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
-                  aria-label="บันทึกและซิงค์ทั้งหมดทันที"
+                  aria-label="บันทึกและซิงก์ทั้งหมดทันที"
                   onClick={onSmartSyncAll}
                   disabled={
                     isProcessing ||
@@ -308,13 +308,13 @@ export function StagingDropzone({
                       ? "bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white shadow-emerald-700/20"
                       : "bg-slate-200 text-slate-400 cursor-not-allowed"
                   }`}
-                  title={`บันทึกและซิงค์ข้อมูลที่เลือกทั้งหมด (${
+                  title={`บันทึกและซิงก์ข้อมูลที่เลือกทั้งหมด (${
                     selectedIds.size + selectedTransportIds.size
                   } รายการ) ลงระบบทันที`}
                 >
                   <CheckCircle2 className="w-4 h-4" />
                   <span>
-                    ⚡ บันทึกและซิงค์ทั้งหมด ({selectedIds.size + selectedTransportIds.size})
+                    ⚡ บันทึกและซิงก์ทั้งหมด ({selectedIds.size + selectedTransportIds.size})
                   </span>
                 </button>
 

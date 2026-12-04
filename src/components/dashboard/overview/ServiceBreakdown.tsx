@@ -50,7 +50,7 @@ export function ServiceBreakdown({ monthFilter, stats }: ServiceBreakdownProps) 
           </div>
           <p className="text-xs text-slate-500 mt-1">
             {monthFilter === "all"
-              ? "สรุปภาพรวมครบ 12 เดือน (ชิปเมนท์หลักและงานรถขนส่งในประเทศ)"
+              ? "สรุปภาพรวมครบ 12 เดือน (ชิปเมนต์หลักและงานรถขนส่งในประเทศ)"
               : `แสดงข้อมูลเฉพาะรอบเดือน ${fmtMonth(monthFilter)}`}
           </p>
         </div>

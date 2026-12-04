@@ -98,11 +98,11 @@ type PageKey =
 const PAGE_META: Record<PageKey, { title: string; sub: string }> = {
   overview: {
     title: "ภาพรวมงานปฏิบัติการ",
-    sub: "ศูนย์ควบคุมชิปเมนท์ การเดินเรือ เที่ยวบิน และงานรถขนส่งในประเทศ",
+    sub: "ศูนย์ควบคุมชิปเมนต์ การเดินเรือ เที่ยวบิน และงานรถขนส่งในประเทศ",
   },
   jobs: {
-    title: "ทะเบียนงานชิปเมนท์",
-    sub: "สถานะงานนำเข้า-ส่งออกทางเรือ ทางอากาศ และเฟรท ประจำปี 2026",
+    title: "ทะเบียนงานชิปเมนต์",
+    sub: "สถานะงานนำเข้า-ส่งออกทางเรือ ทางอากาศ และเฟรต ประจำปี 2026",
   },
   transport: {
     title: "ตารางเดินรถในประเทศ",
@@ -178,7 +178,7 @@ export default function DashboardClient({
   // หน้าปัจจุบันที่กำลังเปิด
   const [page, setPage] = useState<PageKey>(initialPage);
 
-  // ข้อมูลงาน ชิปเมนท์ เที่ยวรถ และเงินทดรองจ่าย
+  // ข้อมูลงาน ชิปเมนต์ เที่ยวรถ และเงินทดรองจ่าย
   const [jobs, setJobs] = useState<JobRecord[]>(initialJobs);
   const [transport, setTransport] = useState<TransportRecord[]>(initialTransport);
   const [advances, setAdvances] = useState<AdvanceRecord[]>(initialAdvances);
@@ -255,7 +255,7 @@ export default function DashboardClient({
   // ค้นหา Job Record ที่กำลังเลือกเปิดดูใน Drawer + ดัชนี O(1) สำหรับหน้า Advances
   // หน้าภาพรวม: หมวด Freight ใช้งาน AIR/OCEAN จากแท็บ AIR/OCEAN FREIGHT (ไม่นับเลขงานซ้ำ)
   const overviewJobs = useMemo(() => mergeFreightIntoJobs(jobs, freight.records), [jobs, freight]);
-  // ทะเบียนชิปเมนท์: ไม่แสดงงาน Freight (SI/SE/AI/AE) — ดูได้ในแท็บ AIR/OCEAN FREIGHT
+  // ทะเบียนชิปเมนต์: ไม่แสดงงาน Freight (SI/SE/AI/AE) — ดูได้ในแท็บ AIR/OCEAN FREIGHT
   const shipmentJobs = useMemo(() => withoutFreightJobs(jobs), [jobs]);
 
   const sameNoJobs = useMemo(
@@ -442,7 +442,7 @@ export default function DashboardClient({
           <nav className="space-y-1" aria-label="เมนูหลัก">
             {[
               { id: "overview", label: "ภาพรวมงาน", icon: LayoutDashboard },
-              { id: "jobs", label: "ทะเบียนชิปเมนท์", icon: Briefcase },
+              { id: "jobs", label: "ทะเบียนชิปเมนต์", icon: Briefcase },
               { id: "transport", label: "ตารางเดินรถ", icon: Truck },
               { id: "advances", label: "เงินทดรองจ่าย", icon: Wallet },
               { id: "freight", label: "AIR/OCEAN FREIGHT", icon: Globe2 },

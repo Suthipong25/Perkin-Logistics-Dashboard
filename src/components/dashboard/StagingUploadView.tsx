@@ -124,7 +124,7 @@ export function StagingUploadView({
         );
       } else if (target.isPastOrOld) {
         showToast(
-          "🛡️ ล็อคงานเก่า: ข้อมูลก่อน พ.ย. 2026 เพื่อไม่ให้จำนวนงานเดิมบวม"
+          "🛡️ ล็อกงานเก่า: ข้อมูลก่อน พ.ย. 2026 เพื่อไม่ให้จำนวนงานเดิมบวม"
         );
       } else {
         showToast("⚠️ ข้อมูลไม่สมบูรณ์ (ไม่มีตู้/น้ำหนัก/BL) ข้ามเพื่อความถูกต้อง");
@@ -249,7 +249,7 @@ export function StagingUploadView({
         setUploadProgress(4);
         setIsProcessing(false);
         const msg =
-          data.message || `⚡ ซิงค์อัตโนมัติสำเร็จ ${files.length} ไฟล์!`;
+          data.message || `⚡ ซิงก์อัตโนมัติสำเร็จ ${files.length} ไฟล์!`;
         if (Array.isArray(data.jobs) && data.jobs.length > 0) {
           onApplyUpload(data.jobs, msg);
         }
@@ -683,7 +683,7 @@ export function StagingUploadView({
         parsedJobs.length + parsedTransports.length > 0
       ) {
         showToast(
-          `อ่านไฟล์สำเร็จ ${files.length} ไฟล์ (${totalActionable} รายการที่พร้อมอัปเดต) · ตรวจสอบและกดซิงค์ทั้งหมดได้ทันที`
+          `อ่านไฟล์สำเร็จ ${files.length} ไฟล์ (${totalActionable} รายการที่พร้อมอัปเดต) · ตรวจสอบและกดซิงก์ทั้งหมดได้ทันที`
         );
       } else {
         showToast(`ไม่พบข้อมูลที่ตรงกับเงื่อนไขในไฟล์ที่อัปโหลด`);
@@ -837,7 +837,7 @@ export function StagingUploadView({
 
       const msg =
         res.message ||
-        `⚡ ซิงค์ข้อมูลสำเร็จ! บันทึกงาน ${changedJobs.length} งาน และเที่ยวรถ ${tripsToApply.length} เที่ยวเรียบร้อยแล้ว`;
+        `⚡ ซิงก์ข้อมูลสำเร็จ! บันทึกงาน ${changedJobs.length} งาน และเที่ยวรถ ${tripsToApply.length} เที่ยวเรียบร้อยแล้ว`;
       if (changedJobs.length > 0) {
         onApplyUpload(res.jobs || finalJobsList, msg);
       }
@@ -848,7 +848,7 @@ export function StagingUploadView({
       handleClearAll();
     } catch (err: unknown) {
       const m = err instanceof Error ? err.message : String(err);
-      showToast(`เกิดข้อผิดพลาดในการซิงค์ข้อมูล: ${m}`);
+      showToast(`เกิดข้อผิดพลาดในการซิงก์ข้อมูล: ${m}`);
     } finally {
       setIsProcessing(false);
     }

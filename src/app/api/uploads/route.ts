@@ -9,7 +9,7 @@
  *      - บันทึกงานแยกตาราง (Jobs หรือ Transport)
  *   3. multipart/form-data
  *      - รองรับการอัปโหลด "หลายไฟล์พร้อมกัน" (Multi-File Drop)
- *      - รองรับ ?autoApply=true เพื่อซิงค์บันทึกทับใน Supabase ทันที
+ *      - รองรับ ?autoApply=true เพื่อซิงก์บันทึกทับใน Supabase ทันที
  *      - ทำงานใน Memory 100% ปลอดภัยบน Vercel Serverless
  * ============================================================================
  */
@@ -114,7 +114,7 @@ export async function POST(req: NextRequest) {
           totalTransport: freshTransport.length,
           jobs: freshJobs,
           transport: freshTransport,
-          message: `ซิงค์และบันทึกข้อมูลเรียบร้อย! อัปเดตงาน ${deltaJobs.length} รายการ และเที่ยวรถ ${tripsToUpsert.length} รายการลง Supabase PostgreSQL แล้ว`,
+          message: `ซิงก์และบันทึกข้อมูลเรียบร้อย! อัปเดตงาน ${deltaJobs.length} รายการ และเที่ยวรถ ${tripsToUpsert.length} รายการลง Supabase PostgreSQL แล้ว`,
         });
       }
 
@@ -531,7 +531,7 @@ export async function POST(req: NextRequest) {
         const jobsResult = await upsertJobsToPostgres(actionableJobsToApply);
         if (!jobsResult.success && isDbRequired()) {
           return NextResponse.json(
-            { ok: false, error: `ซิงค์อัตโนมัติไม่สำเร็จ บันทึกงานไม่ได้: ${jobsResult.error || "Unknown DB error"}` },
+            { ok: false, error: `ซิงก์อัตโนมัติไม่สำเร็จ บันทึกงานไม่ได้: ${jobsResult.error || "Unknown DB error"}` },
             { status: 500 }
           );
         }
@@ -539,7 +539,7 @@ export async function POST(req: NextRequest) {
         if (!tripsResult.success && isDbRequired()) {
           const savedNote = actionableJobsToApply.length > 0 ? " (ส่วนงานบันทึกแล้ว)" : "";
           return NextResponse.json(
-            { ok: false, error: `ซิงค์อัตโนมัติไม่สำเร็จ บันทึกเที่ยวรถไม่ได้${savedNote}: ${tripsResult.error || "Unknown DB error"}` },
+            { ok: false, error: `ซิงก์อัตโนมัติไม่สำเร็จ บันทึกเที่ยวรถไม่ได้${savedNote}: ${tripsResult.error || "Unknown DB error"}` },
             { status: 500 }
           );
         }
@@ -570,7 +570,7 @@ export async function POST(req: NextRequest) {
           transport: freshTransport,
           ...(allTransportTrips.length > 0 ? { missingTrips } : {}),
           message:
-            `⚡ ซิงค์อัตโนมัติสำเร็จ ${rawFileList.length} ไฟล์! อัปเดตงาน ${actionableJobsToApply.length} รายการ และเที่ยวรถ ${actionableTripsToApply.length} เที่ยวลง Supabase ทันที` +
+            `⚡ ซิงก์อัตโนมัติสำเร็จ ${rawFileList.length} ไฟล์! อัปเดตงาน ${actionableJobsToApply.length} รายการ และเที่ยวรถ ${actionableTripsToApply.length} เที่ยวลง Supabase ทันที` +
             (ambiguousCount > 0 ? ` • ข้าม ${ambiguousCount} งานที่เลขซ้ำและระบุแถวไม่ได้` : ""),
         });
       }

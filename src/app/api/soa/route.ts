@@ -35,7 +35,7 @@ export async function POST(req: NextRequest) {
           : null;
       };
       const raw = sheet(/^\s*raw\s*data\s*$/i);
-      if (!raw) return fail("ไม่พบชีท RAW DATA ในไฟล์", 400);
+      if (!raw) return fail("ไม่พบชีต RAW DATA ในไฟล์", 400);
       const forecast = sheet(/^\s*fore?cast\s*$/i);
       data = { entries: parseRawData(raw), forecast: forecast ? parseForecast(forecast) : [] };
     } catch (err) {

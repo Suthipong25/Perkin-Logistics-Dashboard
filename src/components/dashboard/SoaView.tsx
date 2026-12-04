@@ -507,7 +507,7 @@ export default function SoaView({ showToast }: { showToast: (msg: string) => voi
           </div>
         )}
         {!agent && tab === "aging" && <p className="px-4 py-2.5 border-t border-slate-200 text-[11.5px] text-slate-500">อายุหนี้นับตามเดือนของเอกสารเทียบกับเดือนปัจจุบัน เพราะไฟล์ไม่มีวันที่เอกสาร</p>}
-        {!agent && tab === "forecast" && <p className="px-4 py-2.5 border-t border-slate-200 text-[11.5px] text-slate-500">งานจากชีท FORCAST ที่ยังไม่มีเลข CN/DN และยังไม่อยู่ใน RAW DATA จึงยังไม่รวมในยอดด้านบน</p>}
+        {!agent && tab === "forecast" && <p className="px-4 py-2.5 border-t border-slate-200 text-[11.5px] text-slate-500">งานจากชีต FORCAST ที่ยังไม่มีเลข CN/DN และยังไม่อยู่ใน RAW DATA จึงยังไม่รวมในยอดด้านบน</p>}
       </section>
     </div>
   );

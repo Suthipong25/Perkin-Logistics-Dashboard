@@ -93,7 +93,7 @@ def load_live_customs_status(live_xlsx_path):
                         val = shared[int(val)]
                     cells[col] = clean_text(val)
 
-                # คอลัมน์ Job No ในแต่ละชีท
+                # คอลัมน์ Job No ในแต่ละชีต
                 job_val = cells.get('D') or cells.get('F') or cells.get('G') or ''
                 job_clean = re.sub(r'[^A-Za-z0-9]', '', job_val).upper()
                 if not job_clean or len(job_clean) < 5:

@@ -74,7 +74,7 @@
 
 ### 2.1 ตำแหน่งปัจจุบัน
 
-จาก config ใน workflow เดิม (`CS Mailbox Backfill - Job Folders.json`) ไฟล์ `JOB_Daily_2026 STATUS_Dashboard.xlsx` อยู่ใน **OneDrive ของบัญชีที่ใช้ใน workflow** (สือผ่าน share link `bookingReportShareUrl`) ไม่ได้อยู่ใน SharePoint site library
+จาก config ใน workflow เดิม (`CS Mailbox Backfill - Job Folders.json`) ไฟล์ `JOB_Daily_2026 STATUS_Dashboard.xlsx` อยู่ใน **OneDrive ของบัญชีตี่ใช้ใน workflow** (สือผ่าน share link `bookingReportShareUrl`) ไม่ได้อยู่ใน SharePoint site library
 
 - Graph Excel API ต้องมีไฟล์อยู่ใน drive (OneDrive หรือ SharePoint) — ตำแหน่งปัจจุบันใช้ได้
 - ไม่ต้องย้ายไฟล์และไม่ต้องอัปโหลดขึ้น SharePoint

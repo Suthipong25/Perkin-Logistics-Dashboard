@@ -246,7 +246,7 @@ export function parseCSVText(
     } else {
       if (isPastOrOld) {
         vStatus = "warning";
-        note = `งานเก่าก่อน พ.ย. 26 (${opDate.slice(0, 7)}) • ล็อคเพื่อป้องกันงานเดิมบวม`;
+        note = `งานเก่าก่อน พ.ย. 26 (${opDate.slice(0, 7)}) • ล็อกเพื่อป้องกันงานเดิมบวม`;
       } else if (isBlankDummy) {
         vStatus = "warning";
         note = isTemporary ? TEMPORARY_JOB_NOTE : `แถวว่าง/ขยะ (ไม่มีตู้/น้ำหนัก/BL) • ข้ามเพื่อความถูกต้อง`;

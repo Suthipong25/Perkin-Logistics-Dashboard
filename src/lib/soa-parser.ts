@@ -1,6 +1,6 @@
 /**
  * SOA (Statement of Account) — Overseas agents AR & AP
- * อ่านไฟล์ Excel "AR & AP for Overseas": ชีท RAW DATA (และ FORCAST ถ้ามี)
+ * อ่านไฟล์ Excel "AR & AP for Overseas": ชีต RAW DATA (และ FORCAST ถ้ามี)
  *   CN = เราเป็นหนี้เขา (Payable) · DB = เราเป็นเจ้าหนี้ (Receivable) · PAID = รายการชำระหักกลบ
  * ใน RAW DATA ยอด CN เป็นลบ ยอด DB เป็นบวก — ยอดคงค้างของเอกสาร = ผลรวมทุกแถวของเอกสารนั้น
  */
@@ -90,10 +90,10 @@ function headerIndex(rows: unknown[][], required: string[]): { row: number; cols
 
 export function parseRawData(rows: unknown[][]): SoaEntry[] {
   const head = headerIndex(rows, ["SUPPLIER NAME", "DB/CR NO", "AMOUNT"]);
-  if (!head) throw new Error("ไม่พบหัวคอลัมน์ Supplier name / DB/CR No / AMOUNT ในชีท RAW DATA");
+  if (!head) throw new Error("ไม่พบหัวคอลัมน์ Supplier name / DB/CR No / AMOUNT ในชีต RAW DATA");
   const col = (name: string) => {
     const i = head.cols.indexOf(name);
-    if (i < 0) throw new Error(`ไม่พบคอลัมน์ ${name} ในชีท RAW DATA`);
+    if (i < 0) throw new Error(`ไม่พบคอลัมน์ ${name} ในชีต RAW DATA`);
     return i;
   };
   const c = {
@@ -130,7 +130,7 @@ export function parseRawData(rows: unknown[][]): SoaEntry[] {
       paidDate: isoDmy(r[c.paid]),
     });
   });
-  if (entries.length === 0) throw new Error("ชีท RAW DATA ไม่มีรายการ");
+  if (entries.length === 0) throw new Error("ชีต RAW DATA ไม่มีรายการ");
   return entries;
 }
 
@@ -232,7 +232,7 @@ export function agingBucket(period: string, today: string): 0 | 1 | 2 | 3 {
   return Math.max(0, Math.min(3, (ty - y) * 12 + (tm - m))) as 0 | 1 | 2 | 3;
 }
 
-/** งานในชีท FORCAST ที่ยังไม่มีเลขเอกสาร และยังไม่อยู่ใน RAW DATA */
+/** งานในชีต FORCAST ที่ยังไม่มีเลขเอกสาร และยังไม่อยู่ใน RAW DATA */
 export function unbilledForecast(data: SoaData): SoaForecast[] {
   const jobs = new Set(data.entries.map((e) => e.jobNo));
   return data.forecast.filter((f) => !f.docNo && !jobs.has(f.jobNo));

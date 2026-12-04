@@ -94,7 +94,7 @@ export interface JobsTableProps {
 
 /* ============================================================================
  * FWD SYSTEM STATUS DEFINITIONS
- * สถานะงานชิปเมนท์หลักตามระบบ FWD System
+ * สถานะงานชิปเมนต์หลักตามระบบ FWD System
  * ============================================================================ */
 const FWD_STATUS_STEPS = [
   {
@@ -173,7 +173,7 @@ export default function JobsTable({
   const [customerSearch, setCustomerSearch] = useState("");
   const customerDropdownRef = useRef<HTMLDivElement>(null);
 
-  // ซิงค์เฉพาะเมื่อผู้ใช้เปลี่ยนเดือนจากแถบด้านบนของหน้า Overview
+  // ซิงก์เฉพาะเมื่อผู้ใช้เปลี่ยนเดือนจากแถบด้านบนของหน้า Overview
   useEffect(() => {
     setSelectedMonths(monthFilter && monthFilter !== "all" ? [monthFilter] : []);
     setPageNum(1);
@@ -943,7 +943,7 @@ export default function JobsTable({
       </div>
 
       {/* --------------------------------------------------------------------
-       * TABLE VIEW: แสดงข้อมูลชิปเมนท์อย่างละเอียด
+       * TABLE VIEW: แสดงข้อมูลชิปเมนต์อย่างละเอียด
        * -------------------------------------------------------------------- */}
       <div className="overflow-x-auto">
         <table className="w-full text-left border-collapse min-w-[980px]">
@@ -1195,7 +1195,7 @@ export default function JobsTable({
                       {j.csName || "—"}
                     </td>
 
-                    {/* Update Status Banner Text (รองรับสีไฮไลท์ด้วย inline style 100%) */}
+                    {/* Update Status Banner Text (รองรับสีไฮไลต์ด้วย inline style 100%) */}
                     <td className="py-3 px-3 text-[12px] max-w-[240px]">
                       {(() => {
                         const upd = parseUpdateStatus(j.updateStatus);

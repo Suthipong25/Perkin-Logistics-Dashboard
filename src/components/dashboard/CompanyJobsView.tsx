@@ -31,7 +31,7 @@ interface CompanyJobsViewProps {
   /** งานชุดเดียวกับหน้าภาพรวม (รวมงาน Freight และตัดเลขงานซ้ำแล้ว) */
   jobs: JobRecord[];
   onSelectJobNo: (jobNo: string, id?: string) => void;
-  /** งาน Freight ไม่มีหน้ารายละเอียดชิปเมนท์ จึงเปิดในแท็บ AIR/OCEAN FREIGHT */
+  /** งาน Freight ไม่มีหน้ารายละเอียดชิปเมนต์ จึงเปิดในแท็บ AIR/OCEAN FREIGHT */
   onOpenFreight: (jobNo: string) => void;
 }
 

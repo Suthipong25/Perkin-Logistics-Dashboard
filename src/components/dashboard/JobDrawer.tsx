@@ -68,7 +68,7 @@ export default function JobDrawer({
   // สถานะกำลังบันทึกข้อมูลฟอร์มเต็มรูปแบบ
   const [saving, setSaving] = useState(false);
 
-  // สถานะการแก้ไขข้อความ UPDATE STATUS แบบด่วน + สีไฮไลท์
+  // สถานะการแก้ไขข้อความ UPDATE STATUS แบบด่วน + สีไฮไลต์
   const [inlineEditingStatus, setInlineEditingStatus] = useState(false);
   const [statusTextDraft, setStatusTextDraft] = useState("");
   const [statusColorDraft, setStatusColorDraft] = useState<UpdateStatusColorKey>("blue");
@@ -288,7 +288,7 @@ export default function JobDrawer({
             </div>
           )}
           {!editing ? (
-            /* VIEW MODE: แสดงข้อมูลชิปเมนท์อย่างละเอียด */
+            /* VIEW MODE: แสดงข้อมูลชิปเมนต์อย่างละเอียด */
             <>
               {/* Status Badges */}
               <div className="flex flex-wrap items-center gap-2">
@@ -312,7 +312,7 @@ export default function JobDrawer({
                 </span>
               </div>
 
-              {/* Operational Update Status Banner (แก้ไขข้อความ + เลือกสีไฮไลท์ได้ทันที) */}
+              {/* Operational Update Status Banner (แก้ไขข้อความ + เลือกสีไฮไลต์ได้ทันที) */}
               {(() => {
                 const parsedUpd = parseUpdateStatus(selectedJob.updateStatus);
                 return (
@@ -327,7 +327,7 @@ export default function JobDrawer({
                       </div>
 
                       <div className="flex items-center gap-2">
-                        {/* จุดสีไฮไลท์ด่วน 1-Click (คลิกเปลี่ยนสีได้ทันทีแม้ยังไม่เปิดโหมดแก้ไขข้อความ) */}
+                        {/* จุดสีไฮไลต์ด่วน 1-Click (คลิกเปลี่ยนสีได้ทันทีแม้ยังไม่เปิดโหมดแก้ไขข้อความ) */}
                         {!inlineEditingStatus && parsedUpd.text && (
                           <div className="flex items-center gap-1 bg-white px-2 py-1 rounded-full border border-slate-200">
                             <span className="text-[10.5px] text-slate-500 mr-0.5">สี:</span>
@@ -343,8 +343,8 @@ export default function JobDrawer({
                                     setStatusColorDraft(ck);
                                     handleSaveStatusText(ck);
                                   }}
-                                  title={`เปลี่ยนสีไฮไลท์เป็น: ${cMeta.label}`}
-                                  aria-label={`เปลี่ยนสีไฮไลท์เป็น ${cMeta.label}`}
+                                  title={`เปลี่ยนสีไฮไลต์เป็น: ${cMeta.label}`}
+                                  aria-label={`เปลี่ยนสีไฮไลต์เป็น ${cMeta.label}`}
                                   className={`w-4 h-4 rounded-full transition-transform cursor-pointer ${
                                     active ? "scale-125 ring-2 ring-offset-1 ring-slate-500" : "opacity-75 hover:opacity-100 hover:scale-110"
                                   }`}
@@ -363,7 +363,7 @@ export default function JobDrawer({
                               setStatusColorDraft(parsedUpd.color);
                             }}
                             className="text-xs text-[#f56a22] hover:text-[#e05612] font-semibold inline-flex items-center gap-1 transition-colors px-2.5 py-1 rounded bg-white border border-[#f56a22]/30 shadow-2xs cursor-pointer"
-                            title="คลิกเพื่อแก้ไขข้อความและสีไฮไลท์"
+                            title="คลิกเพื่อแก้ไขข้อความและสีไฮไลต์"
                           >
                             <Edit3 className="w-3.5 h-3.5" />
                             <span>แก้ไขข้อความ</span>
@@ -383,16 +383,16 @@ export default function JobDrawer({
                       >
                         {parsedUpd.text || (
                           <span className="text-[#6e7e91] italic text-xs font-normal">
-                            ยังไม่มีข้อมูลอัปเดตสถานะ (คลิก &quot;แก้ไขข้อความ&quot; ด้านบนเพื่อเพิ่มสถานะและเลือกสีไฮไลท์)
+                            ยังไม่มีข้อมูลอัปเดตสถานะ (คลิก &quot;แก้ไขข้อความ&quot; ด้านบนเพื่อเพิ่มสถานะและเลือกสีไฮไลต์)
                           </span>
                         )}
                       </div>
                     ) : (
                       <div className="space-y-3">
-                        {/* แถบเลือกสีไฮไลท์ 6 สี */}
+                        {/* แถบเลือกสีไฮไลต์ 6 สี */}
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="text-[11.5px] font-semibold text-slate-600 mr-1">
-                            สีไฮไลท์:
+                            สีไฮไลต์:
                           </span>
                           {(Object.keys(UPDATE_STATUS_COLORS) as UpdateStatusColorKey[]).map((ck) => {
                             const cMeta = UPDATE_STATUS_COLORS[ck];
@@ -454,11 +454,11 @@ export default function JobDrawer({
                 );
               })()}
 
-              {/* 1. ข้อมูลเอกสารชิปเมนท์และ B/L */}
+              {/* 1. ข้อมูลเอกสารชิปเมนต์และ B/L */}
               <div className="p-4 rounded-[8px] bg-[#f7f5ef] border border-[#dce2e8] space-y-3">
                 <div className="flex items-center justify-between border-b border-[#dce2e8] pb-2">
                   <h3 className="text-[13.5px] font-bold text-[#071a2f]">
-                    ข้อมูลเอกสารชิปเมนท์และ B/L (Shipment &amp; Documents)
+                    ข้อมูลเอกสารชิปเมนต์และ B/L (Shipment &amp; Documents)
                   </h3>
                   <span
                     className={`font-mono text-xs font-bold px-2.5 py-0.5 rounded ${
@@ -886,7 +886,7 @@ export default function JobDrawer({
 
               <div className="space-y-2">
                 <label htmlFor="field-updateStatus" className="block text-[12.5px] font-semibold text-[#526275]">
-                  อัปเดตสถานะงาน (Update Status ใน Excel) &amp; สีไฮไลท์
+                  อัปเดตสถานะงาน (Update Status ใน Excel) &amp; สีไฮไลต์
                 </label>
                 <div className="flex flex-wrap items-center gap-1.5">
                   {(Object.keys(UPDATE_STATUS_COLORS) as UpdateStatusColorKey[]).map((ck) => {

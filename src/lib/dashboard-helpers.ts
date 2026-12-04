@@ -23,7 +23,7 @@ import { JobRecord, ServiceKey, TransportRecord } from "@/types/dashboard";
 
 /* ============================================================================
  * 1. SERVICES & METADATA CONFIGURATION
- * กำหนดรหัสบริการ สีธีมประจำบริการ และชื่อย่อตามระบบชิปเมนท์ของ Perkin Logistics
+ * กำหนดรหัสบริการ สีธีมประจำบริการ และชื่อย่อตามระบบชิปเมนต์ของ Perkin Logistics
  * ============================================================================ */
 export const SERVICES = [
   { key: "SEA Import", name: "Sea Import", code: "SEA-IMP", color: "#073766" },
@@ -105,7 +105,7 @@ export function pct(a: number, b: number): number {
 
 /* ============================================================================
  * 3. BUSINESS LOGIC & CLASSIFICATION HELPERS
- * ลอจิกการจัดกลุ่มข้อมูลชิปเมนท์และกระบวนการทำงาน
+ * ลอจิกการจัดกลุ่มข้อมูลชิปเมนต์และกระบวนการทำงาน
  * ============================================================================ */
 
 /**
@@ -349,7 +349,7 @@ export const UPDATE_STATUS_COLORS: Record<UpdateStatusColorKey, UpdateStatusColo
 };
 
 /**
- * แยกสีไฮไลท์และข้อความออกจาก updateStatus (เช่น "[amber] รอใบเสร็จ" -> { color: "amber", text: "รอใบเสร็จ" })
+ * แยกสีไฮไลต์และข้อความออกจาก updateStatus (เช่น "[amber] รอใบเสร็จ" -> { color: "amber", text: "รอใบเสร็จ" })
  */
 export function parseUpdateStatus(raw: string | undefined | null): {
   color: UpdateStatusColorKey;
@@ -374,7 +374,7 @@ export function parseUpdateStatus(raw: string | undefined | null): {
 }
 
 /**
- * รวมรหัสสีไฮไลท์เข้ากับข้อความ updateStatus เพื่อบันทึกลงฐานข้อมูลโดยไม่ต้องแก้ Schema
+ * รวมรหัสสีไฮไลต์เข้ากับข้อความ updateStatus เพื่อบันทึกลงฐานข้อมูลโดยไม่ต้องแก้ Schema
  */
 export function formatUpdateStatus(text: string, color: UpdateStatusColorKey = "blue"): string {
   const clean = parseUpdateStatus(text).text;
