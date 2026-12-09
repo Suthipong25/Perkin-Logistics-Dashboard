@@ -274,3 +274,54 @@ export function soaWarnings(data: SoaData, today: string): string[] {
   }
   return Array.from(new Set(out));
 }
+
+/** ยอดรายเดือน 12 ช่อง + ช่องที่ 13 = รวมทั้งปี */
+export interface SoaMonthRow {
+  /** CN แสดงเป็นค่าบวก = ยอดที่เราเป็นหนี้เขา */
+  cn: number[];
+  /** DN (DB ใน RAW DATA) ตามค่าในไฟล์ */
+  dn: number[];
+  /** PAID ตามค่าในไฟล์: บวก = จ่าย CN, ลบ = รับชำระ DN */
+  paid: number[];
+  /** CN − PAID − DN: บวก = เรายังต้องจ่าย, ลบ = เรายังต้องรับ */
+  total: number[];
+}
+
+const emptyMonthRow = (): SoaMonthRow => ({
+  cn: Array(13).fill(0),
+  dn: Array(13).fill(0),
+  paid: Array(13).fill(0),
+  total: Array(13).fill(0),
+});
+
+export const soaYears = (entries: SoaEntry[]) =>
+  Array.from(new Set(entries.map((e) => e.year).filter(Boolean))).sort((a, b) => b - a);
+
+/** สรุป CN / DN / PAID / Total ราย 12 เดือนของปีที่เลือก — ทั้งหมด และรายบริษัท */
+export function monthlyMatrix(entries: SoaEntry[], year: number) {
+  const all = emptyMonthRow();
+  const byAgent = new Map<string, SoaMonthRow>();
+  for (const e of entries) {
+    if (e.year !== year || e.month < 1 || e.month > 12) continue;
+    let row = byAgent.get(e.agent);
+    if (!row) byAgent.set(e.agent, (row = emptyMonthRow()));
+    for (const r of [all, row]) {
+      for (const i of [e.month - 1, 12]) {
+        if (e.type === "CN") r.cn[i] -= e.amount;
+        else if (e.type === "DB") r.dn[i] += e.amount;
+        else r.paid[i] += e.amount;
+      }
+    }
+  }
+  const finish = (r: SoaMonthRow) => {
+    for (let i = 0; i < 13; i++) {
+      r.cn[i] = round(r.cn[i]);
+      r.dn[i] = round(r.dn[i]);
+      r.paid[i] = round(r.paid[i]);
+      r.total[i] = round(r.cn[i] - r.paid[i] - r.dn[i]);
+    }
+    return r;
+  };
+  finish(all);
+  return { all, agents: Array.from(byAgent, ([agent, row]) => ({ agent, row: finish(row) })) };
+}

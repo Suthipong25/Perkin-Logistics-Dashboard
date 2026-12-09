@@ -4,7 +4,7 @@
  * ============================================================================
  * SOA — Statement of Account (Overseas Agents AR & AP)
  * ============================================================================
- * Tabs: All Data (ทุกแถวใน RAW DATA แยก CN/DB/PAID) · Summary · Payable (CN) · Receivable (DB) · Aging · Forecast
+ * Tabs: Overview (CN/DN/PAID/Total ราย 12 เดือน) · All Data (ทุกแถวใน RAW DATA แยก CN/DB/PAID) · Summary · Payable (CN) · Receivable (DB) · Aging · Forecast
  * คลิกชื่อบริษัทเพื่อดู Agent Statement
  * โหลดข้อมูลจาก /api/soa เมื่อเปิดหน้านี้เท่านั้น (ไม่ฝังมากับหน้าอื่น)
  * ============================================================================
@@ -16,18 +16,21 @@ import {
   agentRows,
   agingBucket,
   buildDocuments,
+  monthlyMatrix,
   SoaDocument,
   SoaSnapshot,
   soaWarnings,
   summarize,
+  soaYears,
   summarizeByAgent,
   unbilledForecast,
 } from "@/lib/soa-parser";
+import SoaOverview, { OVERVIEW_ROWS, OverviewSort } from "./SoaOverview";
 import { fmtDate, fmtNum } from "@/lib/dashboard-helpers";
 import ColumnFilter, { countOptions, FilterOptions, FilterText } from "./ColumnFilter";
 
 type Section = "all" | "CN" | "DB" | "PAID";
-type Tab = "rows" | "summary" | "payable" | "receivable" | "aging" | "forecast";
+type Tab = "overview" | "rows" | "summary" | "payable" | "receivable" | "aging" | "forecast";
 type Status = "open" | "settled" | "all";
 type Preview = {
   fileName: string;
@@ -37,6 +40,7 @@ type Preview = {
 type Cell = string | number;
 
 const TABS: { id: Tab; label: string }[] = [
+  { id: "overview", label: "Overview" },
   { id: "rows", label: "All Data" },
   { id: "summary", label: "Summary" },
   { id: "payable", label: "Payable (CN)" },
@@ -69,7 +73,7 @@ export default function SoaView({ showToast, initial }: { showToast: (msg: strin
   const [snapshot, setSnapshot] = useState<SoaSnapshot | null>(start ?? null);
   const [loading, setLoading] = useState(start === undefined);
   const [error, setError] = useState("");
-  const [tab, setTab] = useState<Tab>("rows");
+  const [tab, setTab] = useState<Tab>("overview");
   const [agent, setAgent] = useState<string | null>(null);
   const [status, setStatus] = useState<Status>("open");
   const [agents, setAgents] = useState<string[]>([]);
@@ -78,6 +82,8 @@ export default function SoaView({ showToast, initial }: { showToast: (msg: strin
   const [months, setMonths] = useState<string[]>([]);
   const [page, setPage] = useState(1);
   const [section, setSection] = useState<Section>("all");
+  const [year, setYear] = useState(0);
+  const [sort, setSort] = useState<OverviewSort>({ key: "total", dir: "desc" });
   const [showWarnings, setShowWarnings] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -119,6 +125,17 @@ export default function SoaView({ showToast, initial }: { showToast: (msg: strin
   const totals = useMemo(() => summarizeByAgent(byAgent), [byAgent]);
   const warnings = useMemo(() => (snapshot ? soaWarnings(snapshot, today) : []), [snapshot, today]);
   const forecast = useMemo(() => (snapshot ? unbilledForecast(snapshot) : []), [snapshot]);
+  const years = useMemo(() => soaYears(snapshot?.entries ?? []), [snapshot]);
+  const curYear = years.includes(year) ? year : years[0] ?? new Date().getFullYear();
+  const matrix = useMemo(() => monthlyMatrix(snapshot?.entries ?? [], curYear), [snapshot, curYear]);
+  const overviewAgents = useMemo(() => {
+    const dir = sort.dir === "asc" ? 1 : -1;
+    return [...matrix.agents].sort((a, b) =>
+      sort.key === "name"
+        ? dir * a.agent.localeCompare(b.agent)
+        : dir * (a.row.total[12] - b.row.total[12]) || a.agent.localeCompare(b.agent)
+    );
+  }, [matrix, sort]);
 
   const resetFilters = () => {
     setStatus("open");
@@ -217,7 +234,16 @@ export default function SoaView({ showToast, initial }: { showToast: (msg: strin
   async function exportExcel() {
     let rows: Record<string, Cell>[];
     let name: string = agent ? `Statement ${agent}` : TABS.find((t) => t.id === tab)!.label;
-    if (!agent && tab === "rows") {
+    if (!agent && tab === "overview") {
+      name = `${name} ${curYear}`;
+      const MONTH_KEYS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Total"];
+      const line = (agentName: string, row: typeof matrix.all) =>
+        OVERVIEW_ROWS.map((r) => ({
+          "Agent Name": agentName, Type: r.label,
+          ...Object.fromEntries(MONTH_KEYS.map((m, i) => [m, row[r.id][i]])),
+        }));
+      rows = [...line("ALL", matrix.all), ...overviewAgents.flatMap((a) => line(a.agent, a.row))];
+    } else if (!agent && tab === "rows") {
       if (section !== "all") name = `${name} ${section}`;
       rows = shownLines.map((e) => ({
         "Supplier Name": e.agent, "DB/CR No": e.docNo, "Job No.": e.jobNo, Year: e.year, Month: e.month,
@@ -270,7 +296,7 @@ export default function SoaView({ showToast, initial }: { showToast: (msg: strin
         setError("");
         setFile(null);
         setPreview(null);
-        changeTab("rows");
+        changeTab("overview");
         showToast("บันทึกข้อมูล SOA แล้ว");
       } else {
         setFile(f);
@@ -503,6 +529,17 @@ export default function SoaView({ showToast, initial }: { showToast: (msg: strin
                   </ColumnFilter>
                 ),
               }}
+            />
+          ) : tab === "overview" ? (
+            <SoaOverview
+              year={curYear}
+              years={years}
+              onYear={setYear}
+              all={matrix.all}
+              agents={overviewAgents}
+              sort={sort}
+              onSort={setSort}
+              onAgent={openStatement}
             />
           ) : tab === "rows" ? (
             <Table
