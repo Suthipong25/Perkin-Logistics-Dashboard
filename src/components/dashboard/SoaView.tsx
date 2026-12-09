@@ -59,6 +59,12 @@ const PAGE_SIZE = 50;
 
 const money = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const signed = (n: number) => (n > 0.004 ? `+${money(n)}` : money(n));
+const plus = (n: number) => (n >= 0.005 ? `+${money(n)}` : money(n));
+const GREEN = "text-[#0d7a5f]";
+type NameSort = "" | "asc" | "desc";
+/** เรียงตามชื่อ Agent เมื่อผู้ใช้เลือก A→Z / Z→A (ไม่เลือก = คงลำดับเดิม) */
+const byName = <T,>(list: T[], dir: NameSort, name: (x: T) => string) =>
+  dir ? [...list].sort((a, b) => (dir === "asc" ? 1 : -1) * name(a).localeCompare(name(b))) : list;
 const netColor = (n: number) => (n > 0.004 ? "text-[#0d7a5f]" : n < -0.004 ? "text-[#c9252d]" : "text-slate-500");
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const periodLabel = (p: string) => (p ? `${MONTHS[Number(p.slice(5, 7)) - 1]} ${p.slice(0, 4)}` : "—");
@@ -82,6 +88,7 @@ export default function SoaView({ showToast, initial }: { showToast: (msg: strin
   const [months, setMonths] = useState<string[]>([]);
   const [page, setPage] = useState(1);
   const [section, setSection] = useState<Section>("all");
+  const [nameSort, setNameSort] = useState<NameSort>("");
   const [year, setYear] = useState(0);
   const [sort, setSort] = useState<OverviewSort>({ key: "total", dir: "desc" });
   const [showWarnings, setShowWarnings] = useState(false);
@@ -130,12 +137,12 @@ export default function SoaView({ showToast, initial }: { showToast: (msg: strin
   const matrix = useMemo(() => monthlyMatrix(snapshot?.entries ?? [], curYear), [snapshot, curYear]);
   const overviewAgents = useMemo(() => {
     const dir = sort.dir === "asc" ? 1 : -1;
-    return [...matrix.agents].sort((a, b) =>
+    return matrix.agents.filter((a) => agents.length === 0 || agents.includes(a.agent)).sort((a, b) =>
       sort.key === "name"
         ? dir * a.agent.localeCompare(b.agent)
         : dir * (a.row.total[12] - b.row.total[12]) || a.agent.localeCompare(b.agent)
     );
-  }, [matrix, sort]);
+  }, [matrix, sort, agents]);
 
   const resetFilters = () => {
     setStatus("open");
@@ -144,6 +151,7 @@ export default function SoaView({ showToast, initial }: { showToast: (msg: strin
     setJobQ("");
     setMonths([]);
     setSection("all");
+    setNameSort("");
     setPage(1);
   };
   const changeTab = (t: Tab) => {
@@ -177,6 +185,7 @@ export default function SoaView({ showToast, initial }: { showToast: (msg: strin
       )
       .sort((a, b) => (agent ? a.period.localeCompare(b.period) : b.period.localeCompare(a.period)) || a.docNo.localeCompare(b.docNo));
   }, [scope, status, agents, months, docQ, jobQ, agent]);
+  const sortedDocs = useMemo(() => (agent ? filteredDocs : byName(filteredDocs, nameSort, (d) => d.agent)), [filteredDocs, nameSort, agent]);
   const filteredAgents = useMemo(
     () =>
       byAgent
@@ -188,6 +197,7 @@ export default function SoaView({ showToast, initial }: { showToast: (msg: strin
         .sort((a, b) => a.net - b.net || a.agent.localeCompare(b.agent)),
     [byAgent, agents, status]
   );
+  const sortedAgents = useMemo(() => byName(filteredAgents, nameSort, (r) => r.agent), [filteredAgents, nameSort]);
   const aging = useMemo(() => {
     const map = new Map<string, { agent: string; kind: "CN" | "DB"; buckets: number[]; total: number }>();
     for (const d of docs) {
@@ -202,6 +212,10 @@ export default function SoaView({ showToast, initial }: { showToast: (msg: strin
       .filter((r) => agents.length === 0 || agents.includes(r.agent))
       .sort((a, b) => a.kind.localeCompare(b.kind) || b.total - a.total);
   }, [docs, agents, today]);
+  const sortedAging = useMemo(
+    () => (nameSort ? [...aging].sort((a, b) => a.kind.localeCompare(b.kind) || (nameSort === "asc" ? 1 : -1) * a.agent.localeCompare(b.agent)) : aging),
+    [aging, nameSort]
+  );
 
   /* ---------- All Data: ทุกแถวของ RAW DATA ไม่รวมยอด ---------- */
   const lines = useMemo(() => {
@@ -223,12 +237,13 @@ export default function SoaView({ showToast, initial }: { showToast: (msg: strin
         (!jk || e.jobNo.toUpperCase().includes(jk))
     );
   }, [lines, agents, months, docQ, jobQ]);
-  const shownLines = section === "all" ? matchedLines : matchedLines.filter((e) => e.type === section);
+  const shownLines = byName(section === "all" ? matchedLines : matchedLines.filter((e) => e.type === section), nameSort, (e) => e.agent);
+  const shownForecast = byName(forecast, nameSort, (f) => f.agent);
 
-  const totalPages = Math.max(1, Math.ceil(filteredDocs.length / PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(sortedDocs.length / PAGE_SIZE));
   const curPage = Math.min(page, totalPages);
-  const pagedDocs = agent ? filteredDocs : filteredDocs.slice((curPage - 1) * PAGE_SIZE, curPage * PAGE_SIZE);
-  const filtered = agents.length > 0 || months.length > 0 || Boolean(docQ || jobQ) || section !== "all" || status !== (agent ? "all" : "open");
+  const pagedDocs = agent ? sortedDocs : sortedDocs.slice((curPage - 1) * PAGE_SIZE, curPage * PAGE_SIZE);
+  const filtered = Boolean(nameSort) || agents.length > 0 || months.length > 0 || Boolean(docQ || jobQ) || section !== "all" || status !== (agent ? "all" : "open");
 
   /* ---------- Export Excel: ส่งออกตารางที่กำลังแสดง ---------- */
   async function exportExcel() {
@@ -250,23 +265,23 @@ export default function SoaView({ showToast, initial }: { showToast: (msg: strin
         Amount: e.amount, Type: e.type, UN: e.unpaid ? "UN" : "", "Paid Date": e.paidDate,
       }));
     } else if (!agent && tab === "summary") {
-      rows = filteredAgents.map((r) => ({
+      rows = sortedAgents.map((r) => ({
         "Agent Name": r.agent, "Payable (CN)": r.payable, "Receivable (DB)": r.receivable,
         "Net Balance": r.net, "Open Documents": r.openDocs, "Oldest Month": periodLabel(r.oldest),
       }));
     } else if (!agent && tab === "aging") {
-      rows = aging.map((r) => ({
+      rows = sortedAging.map((r) => ({
         "Agent Name": r.agent, Type: r.kind,
         ...Object.fromEntries(AGING.map((l, i) => [l, Math.round(r.buckets[i] * 100) / 100])),
         Total: Math.round(r.total * 100) / 100,
       }));
     } else if (!agent && tab === "forecast") {
-      rows = forecast.map((f) => ({
+      rows = shownForecast.map((f) => ({
         "Job No.": f.jobNo, Agent: f.agent, Consignee: f.consignee, ETD: f.etd, ETA: f.eta,
         Amount: f.amount, Currency: f.currency, "Sale Name": f.sale, Term: f.term,
       }));
     } else {
-      rows = filteredDocs.map((d) => ({
+      rows = sortedDocs.map((d) => ({
         "Agent Name": d.agent, Type: d.kind, "Document No.": d.docNo, "Job No.": d.jobNo, Month: periodLabel(d.period),
         Amount: d.amount, Settled: d.paid, Balance: d.balance, "Settled Date": d.paidDate, Currency: d.currency,
         Status: d.open ? "Outstanding" : "Settled",
@@ -310,8 +325,44 @@ export default function SoaView({ showToast, initial }: { showToast: (msg: strin
     }
   }
 
-  const agentFilter = (names: string[]) => (
-    <ColumnFilter label="Agent Name" active={agents.length > 0} onClear={() => setAgents([])}>
+  // แท็บ Overview ใช้ลำดับจาก `sort` (เรียงตาม Total หรือชื่อ) ส่วนแท็บอื่นใช้ nameSort
+  const onOverview = !agent && tab === "overview";
+  const curNameSort: NameSort = onOverview ? (sort.key === "name" ? sort.dir : "") : nameSort;
+  const pickNameSort = (k: "asc" | "desc") => {
+    if (onOverview) setSort(sort.key === "name" && sort.dir === k ? { key: "total", dir: "desc" } : { key: "name", dir: k });
+    else setNameSort((p) => (p === k ? "" : k));
+    setPage(1);
+  };
+  const agentFilter = (names: string[], label = "Agent Name") => (
+    <ColumnFilter
+      label={curNameSort ? `${label} ${curNameSort === "asc" ? "A→Z" : "Z→A"}` : label}
+      active={agents.length > 0 || Boolean(nameSort)}
+      onClear={() => {
+        setAgents([]);
+        setNameSort("");
+      }}
+    >
+      <div className="px-2 pt-2 flex items-center gap-1.5" role="group" aria-label="เรียงชื่อ">
+        <span className="text-slate-500 mr-1">เรียงชื่อ</span>
+        {(
+          [
+            ["asc", "A→Z"],
+            ["desc", "Z→A"],
+          ] as const
+        ).map(([k, l]) => (
+          <button
+            key={k}
+            type="button"
+            aria-pressed={curNameSort === k}
+            onClick={() => pickNameSort(k)}
+            className={`h-7 px-2.5 rounded-md border font-semibold cursor-pointer ${
+              curNameSort === k ? "border-[#f56a22] bg-[#fff4ee] text-[#b4460f]" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+            }`}
+          >
+            {l}
+          </button>
+        ))}
+      </div>
       <FilterOptions
         searchable
         options={countOptions(names)}
@@ -344,7 +395,7 @@ export default function SoaView({ showToast, initial }: { showToast: (msg: strin
       {/* KPI */}
       <section className="grid grid-cols-2 xl:grid-cols-4 gap-3">
         <Kpi label="Total Payable (CN)" value={snapshot ? money(totals.payable) : "—"} sub={`เราต้องจ่ายสุทธิ · ${fmtNum(totals.payableAgents)} บริษัท`} color="text-[#c9252d]" />
-        <Kpi label="Total Receivable (DB)" value={snapshot ? money(totals.receivable) : "—"} sub={`เราต้องรับสุทธิ · ${fmtNum(totals.receivableAgents)} บริษัท`} color="text-[#0d7a5f]" />
+        <Kpi label="Total Receivable (DB)" value={snapshot ? plus(totals.receivable) : "—"} sub={`เราต้องรับสุทธิ · ${fmtNum(totals.receivableAgents)} บริษัท`} color="text-[#0d7a5f]" />
         <Kpi label="Net Balance" value={snapshot ? signed(totals.net) : "—"} sub={totals.net < 0 ? "สุทธิเราต้องจ่าย" : "สุทธิเราต้องรับ"} color={netColor(totals.net)} />
         <Kpi label="Open Documents" value={snapshot ? fmtNum(docTotals.payableDocs + docTotals.receivableDocs) : "—"} sub={`จากทั้งหมด ${fmtNum(docs.length)} ฉบับ`} color="text-slate-900" />
       </section>
@@ -493,13 +544,14 @@ export default function SoaView({ showToast, initial }: { showToast: (msg: strin
             </div>
             <div className="ml-auto flex flex-wrap gap-5 text-xs tabular-nums">
               <span>Payable <b className="text-[#c9252d]">{money(agentTotals.payable)}</b></span>
-              <span>Receivable <b className="text-[#0d7a5f]">{money(agentTotals.receivable)}</b></span>
+              <span>Receivable <b className={GREEN}>{plus(agentTotals.receivable)}</b></span>
               <span>Net <b className={netColor(agentTotals.net)}>{signed(agentTotals.net)}</b></span>
             </div>
           </div>
         )}
 
-        <div className="overflow-x-auto">
+        {/* ตารางเลื่อนในกรอบ หัวตารางจึงติดด้านบนตอนเลื่อนลง (Overview มีกรอบเลื่อนของตัวเอง) */}
+        <div className={onOverview ? "overflow-x-auto" : "overflow-auto max-h-[calc(100vh-180px)]"}>
           {loading ? (
             <Empty text="กำลังโหลดข้อมูล..." />
           ) : error ? (
@@ -509,6 +561,7 @@ export default function SoaView({ showToast, initial }: { showToast: (msg: strin
           ) : showDocs ? (
             <DocTable
               docs={pagedDocs}
+              total={agent ? null : sortedDocs}
               statement={Boolean(agent)}
               kind={agent ? null : kind}
               onAgent={openStatement}
@@ -540,6 +593,7 @@ export default function SoaView({ showToast, initial }: { showToast: (msg: strin
               sort={sort}
               onSort={setSort}
               onAgent={openStatement}
+              agentHeader={agentFilter(matrix.agents.map((a) => a.agent))}
             />
           ) : tab === "rows" ? (
             <Table
@@ -570,55 +624,87 @@ export default function SoaView({ showToast, initial }: { showToast: (msg: strin
                   <Td><span className="font-mono font-semibold">{e.docNo}</span></Td>
                   <Td><span className="font-mono">{e.jobNo}</span></Td>
                   <Td>{e.monthLabel}</Td>
-                  <Td right><b className={e.type === "PAID" ? "text-slate-700" : e.type === "CN" ? "text-[#c9252d]" : "text-[#0d7a5f]"}>{money(e.amount)}</b></Td>
+                  <Td right><b className={e.type === "PAID" ? "text-slate-700" : e.type === "CN" ? "text-[#c9252d]" : GREEN}>{e.type === "DB" ? plus(e.amount) : money(e.amount)}</b></Td>
                   <Td><KindBadge kind={e.type} /></Td>
                   <Td>{e.unpaid ? <span className="font-bold text-amber-700">UN</span> : ""}</Td>
                   <Td>{dates(e.paidDate)}</Td>
                 </tr>
               ))}
+              {(["CN", "DB", "PAID"] as const).map((k) => {
+                const list = shownLines.filter((e) => e.type === k);
+                if (list.length === 0) return null;
+                const sum = list.reduce((s, e) => s + e.amount, 0);
+                return (
+                  <tr key={`total-${k}`} className="bg-slate-50 font-bold">
+                    <Td>{""}</Td>
+                    <Td>Total {k === "DB" ? "DN" : k}</Td>
+                    <Td>{""}</Td>
+                    <Td>{""}</Td>
+                    <Td><span className="font-normal text-slate-500">{fmtNum(list.length)} แถว</span></Td>
+                    <Td right><span className={k === "CN" ? "text-[#c9252d]" : k === "DB" ? GREEN : "text-slate-700"}>{k === "DB" ? plus(sum) : money(sum)}</span></Td>
+                    <Td><KindBadge kind={k} /></Td>
+                    <Td>{""}</Td>
+                    <Td>{""}</Td>
+                  </tr>
+                );
+              })}
             </Table>
           ) : tab === "summary" ? (
-            <Table head={[agentFilter(byAgent.map((r) => r.agent)), "Payable (CN)", "Receivable (DB)", "Net Balance", "Documents", "Oldest Month"]} right={[1, 2, 3, 4]} empty={filteredAgents.length === 0}>
-              {filteredAgents.map((r) => (
+            <Table head={[agentFilter(byAgent.map((r) => r.agent)), "Payable (CN)", "Receivable (DB)", "Net Balance", "Documents", "Oldest Month"]} right={[1, 2, 3, 4]} empty={sortedAgents.length === 0}>
+              {sortedAgents.map((r) => (
                 <tr key={r.agent} className="hover:bg-slate-50">
                   <Td><AgentLink name={r.agent} onClick={openStatement} /></Td>
                   <Td right>{r.payable ? money(r.payable) : "—"}</Td>
-                  <Td right>{r.receivable ? money(r.receivable) : "—"}</Td>
+                  <Td right>{r.receivable ? <span className={GREEN}>{plus(r.receivable)}</span> : "—"}</Td>
                   <Td right><b className={netColor(r.net)}>{signed(r.net)}</b></Td>
                   <Td right>{fmtNum(r.openDocs)} <span className="text-slate-400">/ {fmtNum(r.totalDocs)}</span></Td>
                   <Td>{periodLabel(r.oldest)}</Td>
                 </tr>
               ))}
+              {sortedAgents.length > 0 && (() => {
+                const sum = (f: (r: (typeof sortedAgents)[number]) => number) => sortedAgents.reduce((s, r) => s + f(r), 0);
+                const net = sum((r) => r.net);
+                return (
+                  <tr className="bg-slate-50 font-bold">
+                    <Td>Total · {fmtNum(sortedAgents.length)} บริษัท</Td>
+                    <Td right><span className="text-[#c9252d]">{money(sum((r) => r.payable))}</span></Td>
+                    <Td right><span className={GREEN}>{plus(sum((r) => r.receivable))}</span></Td>
+                    <Td right><span className={netColor(net)}>{signed(net)}</span></Td>
+                    <Td right>{fmtNum(sum((r) => r.openDocs))} <span className="text-slate-400 font-normal">/ {fmtNum(sum((r) => r.totalDocs))}</span></Td>
+                    <Td>{""}</Td>
+                  </tr>
+                );
+              })()}
             </Table>
           ) : tab === "aging" ? (
-            <Table head={[agentFilter(docs.filter((d) => d.open).map((d) => d.agent)), "Type", ...AGING, "Total"]} right={[2, 3, 4, 5, 6]} empty={aging.length === 0}>
-              {aging.map((r) => (
+            <Table head={[agentFilter(docs.filter((d) => d.open).map((d) => d.agent)), "Type", ...AGING, "Total"]} right={[2, 3, 4, 5, 6]} empty={sortedAging.length === 0}>
+              {sortedAging.map((r) => (
                 <tr key={`${r.agent}|${r.kind}`} className="hover:bg-slate-50">
                   <Td><AgentLink name={r.agent} onClick={openStatement} /></Td>
                   <Td><KindBadge kind={r.kind} /></Td>
                   {r.buckets.map((v, i) => (
-                    <Td key={AGING[i]} right>{v ? money(v) : "—"}</Td>
+                    <Td key={AGING[i]} right>{v ? (r.kind === "DB" ? <span className={GREEN}>{plus(v)}</span> : money(v)) : "—"}</Td>
                   ))}
-                  <Td right><b>{money(r.total)}</b></Td>
+                  <Td right><b className={r.kind === "DB" ? GREEN : ""}>{r.kind === "DB" ? plus(r.total) : money(r.total)}</b></Td>
                 </tr>
               ))}
               {(["CN", "DB"] as const).map((k) => {
                 const list = aging.filter((r) => r.kind === k);
                 return list.length === 0 ? null : (
                   <tr key={k} className="bg-slate-50 font-bold">
-                    <Td>รวม {k === "CN" ? "ต้องจ่าย" : "ต้องรับ"}</Td>
+                    <Td>Total {k === "CN" ? "CN · ต้องจ่าย" : "DN · ต้องรับ"}</Td>
                     <Td><KindBadge kind={k} /></Td>
                     {AGING.map((l, i) => (
-                      <Td key={l} right>{money(list.reduce((s, r) => s + r.buckets[i], 0))}</Td>
+                      <Td key={l} right><span className={k === "DB" ? GREEN : "text-[#c9252d]"}>{(k === "DB" ? plus : money)(list.reduce((s, r) => s + r.buckets[i], 0))}</span></Td>
                     ))}
-                    <Td right>{money(list.reduce((s, r) => s + r.total, 0))}</Td>
+                    <Td right><span className={k === "DB" ? GREEN : "text-[#c9252d]"}>{(k === "DB" ? plus : money)(list.reduce((s, r) => s + r.total, 0))}</span></Td>
                   </tr>
                 );
               })}
             </Table>
           ) : (
-            <Table head={["Job No.", "Agent", "Consignee", "ETD", "ETA", "Amount", "Currency", "Sale Name", "Term"]} right={[5]} empty={forecast.length === 0}>
-              {forecast.map((f, i) => (
+            <Table head={["Job No.", "Agent", "Consignee", "ETD", "ETA", "Amount", "Currency", "Sale Name", "Term"]} right={[5]} empty={shownForecast.length === 0}>
+              {shownForecast.map((f, i) => (
                 <tr key={`${f.jobNo}-${i}`} className="hover:bg-slate-50">
                   <Td><span className="font-mono font-semibold">{f.jobNo}</span></Td>
                   <Td>{f.agent}</Td>
@@ -631,6 +717,27 @@ export default function SoaView({ showToast, initial }: { showToast: (msg: strin
                   <Td>{f.term}</Td>
                 </tr>
               ))}
+              {Array.from(new Set(shownForecast.map((f) => f.currency || "—"))).sort().map((cur) => {
+                const list = shownForecast.filter((f) => (f.currency || "—") === cur);
+                const pay = list.reduce((s, f) => s + (f.amount > 0 ? f.amount : 0), 0);
+                const get = list.reduce((s, f) => s + (f.amount < 0 ? -f.amount : 0), 0);
+                return (
+                  <tr key={`total-${cur}`} className="bg-slate-50 font-bold">
+                    <Td>Total {cur}</Td>
+                    <Td><span className="font-normal text-slate-500">{fmtNum(list.length)} งาน</span></Td>
+                    <Td>{""}</Td>
+                    <Td>{""}</Td>
+                    <Td>{""}</Td>
+                    <Td right>
+                      {pay > 0 && <div>{money(pay)} <span className="text-[10.5px] font-normal text-slate-500">จ่าย</span></div>}
+                      {get > 0 && <div className={GREEN}>{plus(get)} <span className="text-[10.5px] font-normal">รับ</span></div>}
+                    </Td>
+                    <Td>{cur}</Td>
+                    <Td>{""}</Td>
+                    <Td>{""}</Td>
+                  </tr>
+                );
+              })}
             </Table>
           )}
         </div>
@@ -648,7 +755,7 @@ export default function SoaView({ showToast, initial }: { showToast: (msg: strin
               <b className="text-slate-900 tabular-nums">
                 {agent
                   ? signed(filteredDocs.reduce((s, d) => s + (d.kind === "DB" ? d.balance : -d.balance), 0))
-                  : money(filteredDocs.reduce((s, d) => s + d.balance, 0))}
+                  : (kind === "DB" ? plus : money)(filteredDocs.reduce((s, d) => s + d.balance, 0))}
               </b>
             </span>
             {!agent && (
@@ -669,12 +776,15 @@ export default function SoaView({ showToast, initial }: { showToast: (msg: strin
 
 function DocTable({
   docs,
+  total,
   statement,
   kind,
   headers,
   onAgent,
 }: {
   docs: SoaDocument[];
+  /** ทุกแถวหลังกรอง (ไม่แบ่งหน้า) สำหรับแถว Total — null = ไม่แสดง */
+  total: SoaDocument[] | null;
   statement: boolean;
   kind: "CN" | "DB" | null;
   headers: { agent: React.ReactNode; doc: React.ReactNode; job: React.ReactNode; month: React.ReactNode };
@@ -705,9 +815,9 @@ function DocTable({
             <Td><span className="font-mono font-semibold">{d.docNo}</span></Td>
             <Td><span className="font-mono">{d.jobNo}</span></Td>
             <Td>{periodLabel(d.period)}</Td>
-            <Td right>{money(d.amount)} <span className="text-[10.5px] text-slate-400">{d.currency}</span></Td>
+            <Td right><span className={d.kind === "DB" ? GREEN : ""}>{d.kind === "DB" ? plus(d.amount) : money(d.amount)}</span> <span className="text-[10.5px] text-slate-400">{d.currency}</span></Td>
             <Td right>{d.paid ? money(d.paid) : "—"}</Td>
-            <Td right><b>{d.open ? money(d.balance) : "—"}</b></Td>
+            <Td right><b className={d.kind === "DB" && d.open ? GREEN : ""}>{d.open ? (d.kind === "DB" ? plus(d.balance) : money(d.balance)) : "—"}</b></Td>
             {statement && <Td right><span className={netColor(running)}>{signed(Math.round(running * 100) / 100)}</span></Td>}
             <Td>{dates(d.paidDate)}</Td>
             <Td>
@@ -718,6 +828,25 @@ function DocTable({
           </tr>
         );
       })}
+      {total && total.length > 0 && (() => {
+        const dn = kind === "DB";
+        const f = dn ? plus : money;
+        const tone = dn ? GREEN : "text-[#c9252d]";
+        const sum = (g: (d: SoaDocument) => number) => total.reduce((s, d) => s + g(d), 0);
+        return (
+          <tr className="bg-slate-50 font-bold">
+            <Td>Total {dn ? "DN" : "CN"} · {fmtNum(total.length)} ฉบับ</Td>
+            <Td>{""}</Td>
+            <Td>{""}</Td>
+            <Td>{""}</Td>
+            <Td right><span className={tone}>{f(sum((d) => d.amount))}</span></Td>
+            <Td right>{money(sum((d) => d.paid))}</Td>
+            <Td right><span className={tone}>{f(sum((d) => (d.open ? d.balance : 0)))}</span></Td>
+            <Td>{""}</Td>
+            <Td>{""}</Td>
+          </tr>
+        );
+      })()}
     </Table>
   );
 }
@@ -728,7 +857,7 @@ function Table({ head, right, empty, children }: { head: React.ReactNode[]; righ
       <thead className="bg-[#f4f2ee] border-b border-slate-200 text-[12px] text-slate-700">
         <tr className="whitespace-nowrap">
           {head.map((h, i) => (
-            <th key={i} className={`px-3 py-3 font-bold ${right.includes(i) ? "text-right" : ""}`}>{h}</th>
+            <th key={i} className={`sticky top-0 z-10 bg-[#f4f2ee] shadow-[inset_0_-1px_0_#e2e8f0] px-3 py-3 font-bold ${right.includes(i) ? "text-right" : ""}`}>{h}</th>
           ))}
         </tr>
       </thead>

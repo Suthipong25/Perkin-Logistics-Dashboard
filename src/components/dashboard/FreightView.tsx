@@ -7,14 +7,14 @@
  * แสดงงาน Freight จากรายงาน FWD (Booking Report AIR/SEA + Job Submitted Summary)
  *   SI = Ocean Import · SE = Ocean Export · AI = Air Import · AE = Air Export
  * - แท็บแยกประเภทงาน พร้อมจำนวน
- * - KPI: จำนวนงาน, งานค้าง (Job Control), น้ำหนักคิดเงิน / TEU / CBM
+ * - KPI: จำนวนงาน, งานค้าง (Job Control)
  * - ค้นหา กรองเดือน กรองสถานะ เรียงลำดับ แบ่งหน้า คลิกแถวเพื่อดูรายละเอียด
  * - อัปโหลดไฟล์ .xls รายงานใหม่เพื่ออัปเดตข้อมูล (แยกชนิด AIR/SEA อัตโนมัติ)
  * ============================================================================
  */
 
 import React, { useMemo, useRef, useState } from "react";
-import { Search, UploadCloud, Plane, Ship, ChevronDown, ChevronRight, AlertTriangle, X } from "lucide-react";
+import { Search, UploadCloud, ChevronDown, ChevronRight, AlertTriangle, X } from "lucide-react";
 import {
   FreightDataset,
   FreightMode,
@@ -38,7 +38,10 @@ import ColumnFilter, {
 
 type ModeTab = "all" | FreightMode;
 type StatusFilter = "all" | "complete" | "control" | "none" | "warn";
-type SortCol = "jobNo" | "jobDate" | "eta" | "customer";
+type SortCol = "sched" | "jobNo" | "jobDate" | "etd" | "eta" | "customer";
+/** วันที่หลักของงาน: นำเข้า (SI/AI) ดู ETA วันถึง · ส่งออก (SE/AE) ดู ETD วันออก */
+const isImport = (r: FreightRecord) => r.mode === "SI" || r.mode === "AI";
+const schedKey = (r: FreightRecord) => (isImport(r) ? r.eta && `${r.eta} ${r.etaTime}` : r.etd && `${r.etd} ${r.etdTime}`);
 
 const STATUS_OPTIONS: { key: Exclude<StatusFilter, "all">; label: string }[] = [
   { key: "complete", label: "Job Complete" },
@@ -126,8 +129,8 @@ export default function FreightView({ dataset, onDatasetChange, showToast, initi
   const [jobDate, setJobDate] = useState<DateRange>(NO_RANGE);
   const [etd, setEtd] = useState<DateRange>(NO_RANGE);
   const [eta, setEta] = useState<DateRange>(NO_RANGE);
-  // การเรียงลำดับ เลือกจากช่อง "เรียงตาม" ค่าเริ่มต้น: เรียงตามเลขงาน (yymm + เลขรัน) ใหม่ไปเก่า ทุกประเภท
-  const [sortCol, setSortCol] = useState<SortCol>("jobNo");
+  // การเรียงลำดับ เลือกจากช่อง "เรียงตาม" ค่าเริ่มต้น: ตามวันที่ของงาน (นำเข้า = ETA, ส่งออก = ETD) ล่าสุดก่อน
+  const [sortCol, setSortCol] = useState<SortCol>("sched");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [page, setPage] = useState(1);
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -210,8 +213,10 @@ export default function FreightView({ dataset, onDatasetChange, showToast, initi
     const seq = (r: FreightRecord) => r.jobNo.slice(2);
     list.sort((a, b) => {
       let va = "", vb = "";
-      if (sortCol === "jobNo") { va = seq(a); vb = seq(b); }
-      else if (sortCol === "eta") { va = a.eta; vb = b.eta; }
+      if (sortCol === "sched") { va = schedKey(a); vb = schedKey(b); }
+      else if (sortCol === "jobNo") { va = seq(a); vb = seq(b); }
+      else if (sortCol === "etd") { va = a.etd && `${a.etd} ${a.etdTime}`; vb = b.etd && `${b.etd} ${b.etdTime}`; }
+      else if (sortCol === "eta") { va = a.eta && `${a.eta} ${a.etaTime}`; vb = b.eta && `${b.eta} ${b.etaTime}`; }
       else if (sortCol === "customer") { va = a.customer; vb = b.customer; }
       else { va = a.jobDate; vb = b.jobDate; }
       if (va !== vb) {
@@ -226,20 +231,13 @@ export default function FreightView({ dataset, onDatasetChange, showToast, initi
   }, [baseFiltered, mode, sortCol, sortDir]);
 
   const kpi = useMemo(() => {
-    let control = 0, chargeKg = 0, pkgs = 0, teu = 0, cbm = 0, air = 0, ocean = 0;
+    let control = 0, air = 0, ocean = 0;
     for (const r of filtered) {
       if (statusKey(r.status) === "control") control++;
-      if (FREIGHT_MODE_META[r.mode].transport === "air") {
-        air++;
-        chargeKg += r.chargeKg;
-        pkgs += r.packages;
-      } else {
-        ocean++;
-        teu += teuOf(r);
-        cbm += r.lclCbm;
-      }
+      if (FREIGHT_MODE_META[r.mode].transport === "air") air++;
+      else ocean++;
     }
-    return { total: filtered.length, control, chargeKg, pkgs, teu, cbm, air, ocean };
+    return { total: filtered.length, control, air, ocean };
   }, [filtered]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
@@ -322,21 +320,9 @@ export default function FreightView({ dataset, onDatasetChange, showToast, initi
   return (
     <div className="space-y-4">
       {/* KPI CARDS */}
-      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 gap-3">
         <Kpi label="จำนวนงาน" value={fmtNum(kpi.total)} sub={`Air ${fmtNum(kpi.air)} · Ocean ${fmtNum(kpi.ocean)}`} />
         <Kpi label="งานค้าง (Job Control)" value={fmtNum(kpi.control)} sub="ยังไม่ปิดงาน" accent={kpi.control > 0} />
-        <Kpi
-          label="Air · น้ำหนักคิดเงิน"
-          value={`${fmtNum(Math.round(kpi.chargeKg))} kg`}
-          sub={`${fmtNum(kpi.pkgs)} หีบห่อ`}
-          icon={<Plane className="w-4 h-4" />}
-        />
-        <Kpi
-          label="Ocean · ปริมาณ"
-          value={`${fmtNum(kpi.teu)} TEU`}
-          sub={`LCL ${fmtNum(Math.round(kpi.cbm * 100) / 100)} CBM`}
-          icon={<Ship className="w-4 h-4" />}
-        />
       </div>
 
       <section className="bg-white rounded-[12px] border border-slate-200/90 shadow-[0_1px_3px_rgba(0,0,0,0.05)] overflow-hidden">
@@ -440,12 +426,16 @@ export default function FreightView({ dataset, onDatasetChange, showToast, initi
                   }}
                   className="h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-[#073766] cursor-pointer"
                 >
+                  <option value="sched_desc">ตามงาน · ล่าสุดก่อน (Import=ETA, Export=ETD)</option>
+                  <option value="sched_asc">ตามงาน · เก่าสุดก่อน (Import=ETA, Export=ETD)</option>
                   <option value="jobNo_desc">ใหม่สุดก่อน (Job No)</option>
                   <option value="jobNo_asc">เก่าสุดก่อน (Job No)</option>
                   <option value="jobDate_desc">วันเปิดงานล่าสุดก่อน</option>
                   <option value="jobDate_asc">วันเปิดงานเก่าสุดก่อน</option>
-                  <option value="eta_desc">ETA ล่าสุดก่อน</option>
-                  <option value="eta_asc">ETA เก่าสุดก่อน</option>
+                  <option value="etd_desc">ETD วันเรือออก · ล่าสุดก่อน</option>
+                  <option value="etd_asc">ETD วันเรือออก · เก่าสุดก่อน</option>
+                  <option value="eta_desc">ETA วันเรือถึง · ล่าสุดก่อน</option>
+                  <option value="eta_asc">ETA วันเรือถึง · เก่าสุดก่อน</option>
                   <option value="customer_asc">ชื่อลูกค้า (A-Z / ก-ฮ)</option>
                 </select>
               </label>
@@ -472,7 +462,7 @@ export default function FreightView({ dataset, onDatasetChange, showToast, initi
         </div>
 
         {/* TABLE */}
-        <div className="overflow-x-auto">
+        <div className="table-scroll [--th-bg:#f3f5f8]">
           <table className="w-full text-left border-collapse min-w-[1180px]">
             <thead className="bg-[#f3f5f8] text-[11px] uppercase tracking-wide text-slate-500">
               <tr>
@@ -520,8 +510,8 @@ export default function FreightView({ dataset, onDatasetChange, showToast, initi
                 <Th>{isAirTab ? "HAWB / MAWB" : isOceanTab ? "HBL / M-B/L" : "House / Master"}</Th>
                 <Th>{isAirTab ? "เที่ยวบิน" : isOceanTab ? "เรือ / เที่ยว" : "เที่ยวบิน / เรือ"}</Th>
                 <Th>เส้นทาง</Th>
-                <Th>{dateFilter("ETD", etd, setEtd)}</Th>
-                <Th>{dateFilter("ETA", eta, setEta)}</Th>
+                <Th><span title="ETD = วันเรือออก / เครื่องบินออก">{dateFilter("ETD", etd, setEtd)}</span></Th>
+                <Th><span title="ETA = วันเรือถึง / เครื่องบินถึง">{dateFilter("ETA", eta, setEta)}</span></Th>
                 <Th className="text-right">{isAirTab ? "หีบห่อ / GW / CW" : isOceanTab ? "ตู้ / LCL" : "ปริมาณ"}</Th>
                 <Th>
                   <ColumnFilter
@@ -606,11 +596,11 @@ export default function FreightView({ dataset, onDatasetChange, showToast, initi
                           </span>
                         )}
                       </td>
-                      <td className="px-2 py-2.5 whitespace-nowrap text-slate-700">
+                      <td className={`px-2 py-2.5 whitespace-nowrap ${!isImport(r) ? "font-bold text-[#102238]" : "text-slate-500"}`} title={!isImport(r) ? "งานส่งออก ใช้ ETD (วันออก) เป็นวันหลัก" : undefined}>
                         {fmtDate(r.etd)}
                         {r.etdTime && <span className="text-[11px] text-slate-500 ml-1">{r.etdTime}</span>}
                       </td>
-                      <td className="px-2 py-2.5 whitespace-nowrap text-slate-700">
+                      <td className={`px-2 py-2.5 whitespace-nowrap ${isImport(r) ? "font-bold text-[#102238]" : "text-slate-500"}`} title={isImport(r) ? "งานนำเข้า ใช้ ETA (วันถึง) เป็นวันหลัก" : undefined}>
                         {fmtDate(r.eta)}
                         {r.etaTime && <span className="text-[11px] text-slate-500 ml-1">{r.etaTime}</span>}
                       </td>
