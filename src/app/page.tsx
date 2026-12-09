@@ -1,4 +1,6 @@
+import { cookies } from "next/headers";
 import DashboardClient from "@/components/DashboardClient";
+import { SESSION_COOKIE, verifySession } from "@/lib/auth-session";
 import {
   getJobs,
   getTransport,
@@ -28,7 +30,8 @@ type PageKey =
   | "companies"
   | "soa"
   | "upload"
-  | "safety";
+  | "safety"
+  | "activity";
 
 export default async function HomePage({
   searchParams,
@@ -70,6 +73,7 @@ export default async function HomePage({
     "soa",
     "upload",
     "safety",
+    "activity",
   ];
   const initialPage: PageKey =
     searchParams?.page && validPages.includes(searchParams.page as PageKey)
@@ -78,6 +82,7 @@ export default async function HomePage({
 
   return (
     <DashboardClient
+      currentUser={(await verifySession(cookies().get(SESSION_COOKIE)?.value)) ?? ""}
       initialSoa={soa?.ok ? soa.snapshot : undefined}
       initialJobs={jobs}
       initialTransport={transport}

@@ -1,0 +1,49 @@
+/**
+ * Session cookie แบบเซ็นด้วย HMAC-SHA256 (AUTH_SESSION_SECRET)
+ * ใช้ Web Crypto เท่านั้น จึงรันได้ทั้งใน middleware (Edge) และ route handler (Node)
+ * รูปแบบ: base64url(JSON {u, exp}) + "." + base64url(HMAC)
+ */
+
+export const SESSION_COOKIE = "perkin_session";
+export const SESSION_MAX_AGE = 7 * 24 * 3600; // วินาที
+
+const enc = new TextEncoder();
+
+const b64url = (buf: ArrayBuffer | Uint8Array) => {
+  const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+  let s = "";
+  for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+};
+const fromB64url = (s: string) => {
+  const bin = atob(s.replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+};
+
+async function hmacKey() {
+  const secret = process.env.AUTH_SESSION_SECRET;
+  if (!secret || secret.length < 32) throw new Error("AUTH_SESSION_SECRET ต้องยาวอย่างน้อย 32 ตัวอักษร");
+  return crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+}
+
+export async function createSession(user: string): Promise<string> {
+  const body = b64url(enc.encode(JSON.stringify({ u: user, exp: Math.floor(Date.now() / 1000) + SESSION_MAX_AGE })));
+  const sig = await crypto.subtle.sign("HMAC", await hmacKey(), enc.encode(body));
+  return `${body}.${b64url(sig)}`;
+}
+
+/** คืนชื่อผู้ใช้เมื่อ cookie ถูกต้องและยังไม่หมดอายุ ไม่เช่นนั้นคืน null */
+export async function verifySession(token: string | undefined): Promise<string | null> {
+  if (!token) return null;
+  const [body, sig] = token.split(".");
+  if (!body || !sig) return null;
+  try {
+    const ok = await crypto.subtle.verify("HMAC", await hmacKey(), fromB64url(sig), enc.encode(body));
+    if (!ok) return null;
+    const { u, exp } = JSON.parse(new TextDecoder().decode(fromB64url(body)));
+    if (typeof u !== "string" || typeof exp !== "number" || exp < Date.now() / 1000) return null;
+    return u;
+  } catch {
+    return null;
+  }
+}

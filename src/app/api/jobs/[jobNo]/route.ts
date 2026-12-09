@@ -7,6 +7,7 @@ import {
   fetchJobRowsByNoFromPostgres,
   getDbPool,
 } from "@/lib/db";
+import { withActivityLog } from "@/lib/activity-log";
 
 const SHEET_COLUMN_MAP: Record<
   string,
@@ -112,7 +113,7 @@ export async function GET(
   return NextResponse.json({ ok: true, job: currentJob });
 }
 
-export async function PATCH(
+async function patchHandler(
   req: NextRequest,
   { params }: { params: { jobNo: string } }
 ) {
@@ -281,3 +282,7 @@ export async function PATCH(
     version: nextVersion,
   });
 }
+
+export const PATCH = withActivityLog("แก้ไข Job", patchHandler, {
+  extra: (ctx) => ({ jobNo: decodeURIComponent(ctx.params.jobNo) }),
+});
