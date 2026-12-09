@@ -7,6 +7,7 @@ import { NextRequest, NextResponse } from "next/server";
 import * as XLSX from "xlsx";
 import { fetchSoaSnapshot, insertSoaSnapshot } from "@/lib/db";
 import { agentRows, buildDocuments, parseForecast, parseRawData, SoaData, summarizeByAgent } from "@/lib/soa-parser";
+import { withActivityLog } from "@/lib/activity-log";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +20,7 @@ export async function GET() {
   return NextResponse.json({ ok: true, snapshot: res.snapshot }, NO_STORE);
 }
 
-export async function POST(req: NextRequest) {
+async function postHandler(req: NextRequest) {
   try {
     const form = await req.formData();
     const file = form.get("file");
@@ -60,3 +61,7 @@ export async function POST(req: NextRequest) {
     return fail(`เกิดข้อผิดพลาด: ${(err as Error).message}`, 500);
   }
 }
+
+export const POST = withActivityLog("อัปโหลด SOA", postHandler, {
+  skip: (b) => b?.saved === false,
+});

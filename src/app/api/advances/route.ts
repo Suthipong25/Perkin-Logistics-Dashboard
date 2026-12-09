@@ -7,13 +7,14 @@ import * as XLSX from "xlsx";
 import { fetchAdvancesFromPostgres, upsertAdvancesToPostgres } from "@/lib/db";
 import { advancesToSave, parseAdvanceReport, planAdvanceImport } from "@/lib/advance-parser";
 import type { AdvanceRecord } from "@/types/dashboard";
+import { withActivityLog } from "@/lib/activity-log";
 
 export const dynamic = "force-dynamic";
 
 const brief = (list: AdvanceRecord[]) =>
   list.slice(0, 50).map(({ advNo, jobNo, customer, clearNo }) => ({ advNo, jobNo, customer, clearNo }));
 
-export async function POST(req: NextRequest) {
+async function postHandler(req: NextRequest) {
   try {
     const form = await req.formData();
     const file = form.get("file");
@@ -73,3 +74,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: `เกิดข้อผิดพลาด: ${(err as Error).message}` }, { status: 500 });
   }
 }
+
+export const POST = withActivityLog("อัปโหลด Advance Report", postHandler, {
+  skip: (b) => b?.saved === false,
+});

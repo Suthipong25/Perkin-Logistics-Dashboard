@@ -41,6 +41,7 @@ import { StagingUploadView } from "./dashboard/StagingUploadView";
 import FreightView from "./dashboard/FreightView";
 import CompanyJobsView from "./dashboard/CompanyJobsView";
 import SoaView from "./dashboard/SoaView";
+import ActivityLogView from "./dashboard/ActivityLogView";
 import type { SoaSnapshot } from "@/lib/soa-parser";
 import AdvanceImport from "./dashboard/AdvanceImport";
 import ColumnFilter, {
@@ -70,6 +71,8 @@ import {
   FileSpreadsheet,
   ExternalLink,
   CheckCircle2,
+  LogOut,
+  History,
 } from "lucide-react";
 
 /** ตัวกรองบนหัวคอลัมน์ของหน้าเงินทดรองจ่าย */
@@ -94,7 +97,8 @@ type PageKey =
   | "companies"
   | "soa"
   | "upload"
-  | "safety";
+  | "safety"
+  | "activity";
 
 const PAGE_META: Record<PageKey, { title: string; sub: string }> = {
   overview: {
@@ -133,6 +137,10 @@ const PAGE_META: Record<PageKey, { title: string; sub: string }> = {
     title: "ระบบสำรองและกู้คืนข้อมูล",
     sub: "ประวัติการซิงก์ จุดสำรองข้อมูล และการจัดการกู้คืนข้อมูล",
   },
+  activity: {
+    title: "ประวัติการใช้งาน",
+    sub: "ใคร Login/Logout และแก้ไขข้อมูลอะไร เมื่อไหร่",
+  },
 };
 
 interface DashboardClientProps {
@@ -160,6 +168,8 @@ interface DashboardClientProps {
   initialEdit?: boolean;
   /** ดึงข้อมูลจากฐานข้อมูลไม่ได้ กำลังแสดงข้อมูลสำรอง */
   dbUnavailable?: boolean;
+  /** User ID ที่ login อยู่ */
+  currentUser?: string;
 }
 
 export default function DashboardClient({
@@ -175,6 +185,7 @@ export default function DashboardClient({
   initialJobNo,
   initialEdit = false,
   dbUnavailable = false,
+  currentUser = "",
 }: DashboardClientProps) {
   /* ==========================================================================
    * 2. STATE MANAGEMENT (DATA STORES)
@@ -458,6 +469,7 @@ export default function DashboardClient({
                 label: "สำรองและกู้คืน",
                 icon: ShieldCheck,
               },
+              { id: "activity", label: "ประวัติการใช้งาน", icon: History },
             ].map((item) => {
               const Icon = item.icon;
               const active = page === item.id;
@@ -485,6 +497,29 @@ export default function DashboardClient({
               );
             })}
           </nav>
+        </div>
+
+        {/* ผู้ใช้ที่ login อยู่ + ออกจากระบบ */}
+        <div className="p-4 border-t border-white/10 flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-full bg-[#0c2340] border border-white/10 flex items-center justify-center text-xs font-bold text-[#f56a22] shrink-0">
+            {currentUser.slice(0, 1).toUpperCase() || "?"}
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-[11px] text-slate-400">เข้าสู่ระบบเป็น</div>
+            <div className="text-sm font-semibold truncate">{currentUser || "—"}</div>
+          </div>
+          <button
+            type="button"
+            onClick={async () => {
+              await fetch("/api/auth/logout", { method: "POST" }).catch(() => null);
+              window.location.replace("/login");
+            }}
+            title="ออกจากระบบ"
+            aria-label="ออกจากระบบ"
+            className="h-8 px-2.5 rounded-lg border border-white/10 text-slate-300 hover:bg-white/5 hover:text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" /> ออก
+          </button>
         </div>
       </aside>
 
@@ -1014,6 +1049,8 @@ export default function DashboardClient({
               showToast={showToast}
             />
           )}
+
+          {page === "activity" && <ActivityLogView />}
 
           {/* VIEW 6: DATA SAFETY & RECOVERY */}
           {page === "safety" && (

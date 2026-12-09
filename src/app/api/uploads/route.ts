@@ -33,6 +33,7 @@ import {
 } from "@/lib/upload-sync-helpers";
 import { AMBIGUOUS_NOTE, TEMPORARY_JOB_NOTE, buildJobIndex, isTemporaryJob, resolveByKeys } from "@/lib/job-match";
 import { tripStage } from "@/lib/dashboard-helpers";
+import { withActivityLog } from "@/lib/activity-log";
 
 export const dynamic = "force-dynamic";
 
@@ -51,7 +52,7 @@ async function getCurrentTransport(): Promise<TransportRecord[]> {
   return pg && pg.length > 0 ? pg : getTransport();
 }
 
-export async function POST(req: NextRequest) {
+async function postHandler(req: NextRequest) {
   try {
     const contentType = req.headers.get("content-type") || "";
 
@@ -607,3 +608,8 @@ export async function POST(req: NextRequest) {
     );
   }
 }
+
+export const POST = withActivityLog("อัปโหลด/ซิงก์ FWD", postHandler, {
+  // พรีวิวไฟล์ (ยังไม่บันทึก) ไม่ต้องเก็บ log
+  skip: (b) => b?.ok !== false && !b?.saved && !b?.autoApplied,
+});

@@ -3,6 +3,7 @@ import fs from "fs";
 import path from "path";
 import { DatabaseUnavailableError, bangkokStamp, buildWorkbook, loadExportData } from "@/lib/export-workbook";
 import { getBackupsDir, saveSnapshot } from "@/lib/snapshots";
+import { withActivityLog } from "@/lib/activity-log";
 
 // ต้องอ่าน manifest ใหม่ทุกครั้ง ไม่ prerender ตอน build
 export const dynamic = "force-dynamic";
@@ -25,7 +26,7 @@ export async function GET() {
  * สร้างไฟล์สำรองจากข้อมูลปัจจุบัน และส่งไฟล์กลับให้ดาวน์โหลดเสมอ
  * header X-Snapshot-Status: saved | too_soon | download_only | save_failed
  */
-export async function POST() {
+async function postHandler() {
   try {
     const data = await loadExportData();
     const stamp = bangkokStamp();
@@ -61,3 +62,5 @@ export async function POST() {
     );
   }
 }
+
+export const POST = withActivityLog("สร้างไฟล์สำรอง", postHandler);
