@@ -34,7 +34,7 @@ import {
   parseUpdateStatus,
 } from "@/lib/dashboard-helpers";
 import { Search, Layers, Plane, Ship, X, ChevronDown, Check } from "lucide-react";
-import ColumnFilter, { FilterOptions, FilterText } from "./ColumnFilter";
+import ColumnFilter, { countOptions, FilterOptions, FilterText } from "./ColumnFilter";
 
 /**
  * ลำดับกลุ่มหมวดงานตามที่ผู้ใช้งานกำหนด: SHAI -> SHSE -> SHSI -> SHAE -> อื่นๆ
@@ -71,6 +71,18 @@ function parseJobNo(jobNo: string | undefined) {
     seq: parseInt(m[4], 10),
   };
 }
+
+const NO_CS = "__NONE__";
+
+const normalizeCsName = (val?: string | null): string => {
+  const cleaned = String(val || "").replace(/\s+/g, " ").trim();
+  return !cleaned || cleaned === "-" || cleaned === "—" ? "" : cleaned;
+};
+
+const matchesCsSet = (j: JobRecord, csSet: Set<string>): boolean => {
+  const cs = normalizeCsName(j.csName);
+  return cs ? csSet.has(cs) : csSet.has(NO_CS);
+};
 
 /* ============================================================================
  * PROPS INTERFACE
@@ -173,6 +185,11 @@ export default function JobsTable({
   const [customerSearch, setCustomerSearch] = useState("");
   const customerDropdownRef = useRef<HTMLDivElement>(null);
 
+  // กรองตามผู้ดูแลงาน CS (เลือกได้หลายคนแบบ Checklist; ว่าง = ทั้งหมด)
+  const [selectedCs, setSelectedCs] = useState<string[]>([]);
+  const [csDropdownOpen, setCsDropdownOpen] = useState(false);
+  const csDropdownRef = useRef<HTMLDivElement>(null);
+
   // ซิงก์เฉพาะเมื่อผู้ใช้เปลี่ยนเดือนจากแถบด้านบนของหน้า Overview
   useEffect(() => {
     setSelectedMonths(monthFilter && monthFilter !== "all" ? [monthFilter] : []);
@@ -181,7 +198,7 @@ export default function JobsTable({
 
   // ปิดเมนู Checklist เมื่อคลิกด้านนอกหรือกดปุ่ม Escape (รวมศูนย์ใน Effect เดียว)
   useEffect(() => {
-    if (!monthDropdownOpen && !customerDropdownOpen) return;
+    if (!monthDropdownOpen && !customerDropdownOpen && !csDropdownOpen) return;
     function handleOutside(e: MouseEvent) {
       const target = e.target as Node;
       if (monthDropdownRef.current && !monthDropdownRef.current.contains(target)) {
@@ -190,11 +207,15 @@ export default function JobsTable({
       if (customerDropdownRef.current && !customerDropdownRef.current.contains(target)) {
         setCustomerDropdownOpen(false);
       }
+      if (csDropdownRef.current && !csDropdownRef.current.contains(target)) {
+        setCsDropdownOpen(false);
+      }
     }
     function handleKey(e: KeyboardEvent) {
       if (e.key === "Escape") {
         setMonthDropdownOpen(false);
         setCustomerDropdownOpen(false);
+        setCsDropdownOpen(false);
       }
     }
     document.addEventListener("mousedown", handleOutside);
@@ -203,7 +224,7 @@ export default function JobsTable({
       document.removeEventListener("mousedown", handleOutside);
       document.removeEventListener("keydown", handleKey);
     };
-  }, [monthDropdownOpen, customerDropdownOpen]);
+  }, [monthDropdownOpen, customerDropdownOpen, csDropdownOpen]);
 
   const toggleMonth = (key: string) => {
     setSelectedMonths((prev) =>
@@ -215,6 +236,13 @@ export default function JobsTable({
   const toggleCustomer = (name: string) => {
     setSelectedCustomers((prev) =>
       prev.includes(name) ? prev.filter((c) => c !== name) : [...prev, name]
+    );
+    setPageNum(1);
+  };
+
+  const toggleCs = (cs: string) => {
+    setSelectedCs((prev) =>
+      prev.includes(cs) ? prev.filter((c) => c !== cs) : [...prev, cs]
     );
     setPageNum(1);
   };
@@ -239,6 +267,7 @@ export default function JobsTable({
     serviceFilter !== "all" ||
     selectedMonths.length > 0 ||
     selectedCustomers.length > 0 ||
+    selectedCs.length > 0 ||
     statusFilter !== "all" ||
     customsFilter !== "all" ||
     overdueOnly;
@@ -250,6 +279,7 @@ export default function JobsTable({
     setSelectedMonths([]);
     setMonthFilter("all");
     setSelectedCustomers([]);
+    setSelectedCs([]);
     setStatusFilter("all");
     setCustomsFilter("all");
     setOverdueOnly(false);
@@ -309,6 +339,19 @@ export default function JobsTable({
       .sort((a, b) => a.name.localeCompare(b.name, "th"));
   }, [jobs, serviceFilter]);
 
+  // รายชื่อผู้ดูแลงาน CS พร้อมจำนวนงานตามเดือนและบริการที่เลือก
+  const csOptions = useMemo(() => {
+    const mSet = selectedMonths.length > 0 ? new Set(selectedMonths) : null;
+    const baseList = jobs.filter(
+      (j) =>
+        (!mSet || mSet.has(getJobMonth(j) || "")) &&
+        (serviceFilter === "all" || j.service === serviceFilter)
+    );
+    const opts = countOptions(baseList.map((j) => normalizeCsName(j.csName)));
+    const noneCount = baseList.filter((j) => !normalizeCsName(j.csName)).length;
+    return noneCount > 0 ? [...opts, { key: NO_CS, label: "ไม่ระบุ CS", count: noneCount }] : opts;
+  }, [jobs, selectedMonths, serviceFilter]);
+
   // จำนวนงานต่อบริการ (ตามเดือนที่เลือก) สำหรับตัวกรองหัวคอลัมน์ "บริการ"
   const serviceOptions = useMemo(() => {
     const mSet = selectedMonths.length > 0 ? new Set(selectedMonths) : null;
@@ -344,6 +387,10 @@ export default function JobsTable({
         return targetSet.has(c1) || targetSet.has(c2);
       });
     }
+    if (selectedCs.length > 0) {
+      const csSet = new Set(selectedCs);
+      baseList = baseList.filter((j) => matchesCsSet(j, csSet));
+    }
 
     const counts: Record<string, number> = {
       all: baseList.length,
@@ -358,7 +405,7 @@ export default function JobsTable({
       counts[classifyJob(j)]++;
     }
     return counts;
-  }, [jobs, selectedMonths, serviceFilter, selectedCustomers]);
+  }, [jobs, selectedMonths, serviceFilter, selectedCustomers, selectedCs]);
 
   /* ==========================================================================
    * 2. FILTERED & SORTED JOBS (MEMOIZED)
@@ -388,6 +435,12 @@ export default function JobsTable({
         const c2 = normalizeTraderName(j.customer).toLowerCase();
         return targetSet.has(c1) || targetSet.has(c2);
       });
+    }
+
+    // 2.2.2 กรองตามผู้ดูแลงาน (CS — เลือกได้หลายคน)
+    if (selectedCs.length > 0) {
+      const csSet = new Set(selectedCs);
+      list = list.filter((j) => matchesCsSet(j, csSet));
     }
 
     // 2.3 กรองตามสถานะ (Job Booking Request > Job Control > Job Waiting > Job Complete)
@@ -495,7 +548,7 @@ export default function JobsTable({
     });
 
     return list;
-  }, [jobs, selectedMonths, serviceFilter, selectedCustomers, statusFilter, customsFilter, overdueOnly, q, jobNoFilter, sortCol, jobSortDir]);
+  }, [jobs, selectedMonths, serviceFilter, selectedCustomers, selectedCs, statusFilter, customsFilter, overdueOnly, q, jobNoFilter, sortCol, jobSortDir]);
 
   // คำนวณจำนวนหน้าทั้งหมด
   const totalPages = Math.max(1, Math.ceil(filteredJobs.length / pageSize));
@@ -802,6 +855,63 @@ export default function JobsTable({
           </div>
         )}
 
+        {/* ดรอปดาวน์กรองผู้ดูแลงาน CS แบบ Checklist (เลือกได้หลายคน) */}
+        <div className="relative" ref={csDropdownRef}>
+          <button
+            type="button"
+            onClick={() => setCsDropdownOpen((v) => !v)}
+            aria-expanded={csDropdownOpen}
+            aria-haspopup="listbox"
+            aria-label="กรองตามผู้ดูแลงาน CS (เลือกได้หลายคน)"
+            className={`h-9 px-3 max-w-[240px] rounded-lg border text-xs font-medium outline-none inline-flex items-center justify-between gap-2 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-[#073766] ${
+              selectedCs.length > 0
+                ? "border-[#0284c7] bg-[#f0f9ff] text-[#0369a1] font-semibold ring-1 ring-[#0284c7]"
+                : "border-slate-200 bg-white text-slate-800 hover:border-slate-300"
+            }`}
+          >
+            <span className="truncate">
+              {selectedCs.length === 0
+                ? `CS ทั้งหมด (${csOptions.length})`
+                : selectedCs.length === 1
+                ? `CS: ${csOptions.find((o) => o.key === selectedCs[0])?.label || (selectedCs[0] === NO_CS ? "ไม่ระบุ CS" : selectedCs[0])}`
+                : `CS: เลือกแล้ว ${selectedCs.length} คน`}
+            </span>
+            <ChevronDown
+              className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ${
+                csDropdownOpen ? "rotate-180" : ""
+              }`}
+            />
+          </button>
+
+          {csDropdownOpen && (
+            <div className="absolute left-0 top-full mt-1.5 z-50 w-[290px] max-w-[90vw] rounded-lg border border-slate-200 bg-white shadow-xl overflow-hidden text-xs text-slate-700">
+              <div className="px-3 py-2 border-b border-slate-100 bg-slate-50/70 flex items-center justify-between text-[11px]">
+                <span className="text-slate-500 font-medium">
+                  แสดงงานตาม CS ({selectedCs.length}/{csOptions.length})
+                </span>
+                {selectedCs.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedCs([]);
+                      setPageNum(1);
+                    }}
+                    className="text-[#0284c7] hover:underline font-semibold cursor-pointer"
+                  >
+                    ล้างทั้งหมด
+                  </button>
+                )}
+              </div>
+              <FilterOptions
+                searchable
+                options={csOptions}
+                selected={selectedCs}
+                onToggle={toggleCs}
+              />
+            </div>
+          )}
+        </div>
+
         {/* ตัวเลือกเฉพาะงานเกินกำหนด ETD */}
         <label className="inline-flex items-center gap-2 h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 cursor-pointer select-none hover:bg-slate-50 transition-colors">
           <input
@@ -945,7 +1055,7 @@ export default function JobsTable({
       {/* --------------------------------------------------------------------
        * TABLE VIEW: แสดงข้อมูลชิปเมนต์อย่างละเอียด
        * -------------------------------------------------------------------- */}
-      <div className="overflow-x-auto">
+      <div className="table-scroll">
         <table className="w-full text-left border-collapse min-w-[980px]">
           <thead>
             <tr className="bg-[#f4f2ee] border-b border-slate-200 text-[12px] font-bold text-slate-700 whitespace-nowrap">
@@ -1029,7 +1139,23 @@ export default function JobsTable({
               <th className="py-3.5 px-3">Invoice No</th>
               <th className="py-3.5 px-3">ETD / ETA</th>
               <th className="py-3.5 px-3">สายเรือ / ตู้ / เส้นทาง</th>
-              <th className="py-3.5 px-3">CS</th>
+              <th className="py-3.5 px-3">
+                <ColumnFilter
+                  label="CS"
+                  active={selectedCs.length > 0}
+                  onClear={() => {
+                    setSelectedCs([]);
+                    setPageNum(1);
+                  }}
+                >
+                  <FilterOptions
+                    searchable
+                    options={csOptions}
+                    selected={selectedCs}
+                    onToggle={toggleCs}
+                  />
+                </ColumnFilter>
+              </th>
               <th className="py-3.5 px-3 min-w-[200px]">Update Status</th>
             </tr>
           </thead>
@@ -1192,7 +1318,28 @@ export default function JobsTable({
 
                     {/* CS In-charge */}
                     <td className="py-3 px-3 font-mono text-xs font-semibold text-[#073766] whitespace-nowrap">
-                      {j.csName || "—"}
+                      {(() => {
+                        const csVal = normalizeCsName(j.csName);
+                        if (!csVal) return <span className="text-slate-300">—</span>;
+                        const isCsSelected = selectedCs.includes(csVal);
+                        return (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleCs(csVal);
+                            }}
+                            title={`คลิกเพื่อเลือก/ยกเลิกการกรอง: ${csVal}`}
+                            className={`text-left cursor-pointer rounded px-1 -mx-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#073766] ${
+                              isCsSelected
+                                ? "text-[#0284c7] underline decoration-[#0284c7] decoration-2"
+                                : "hover:text-[#0284c7] hover:underline"
+                            }`}
+                          >
+                            {csVal}
+                          </button>
+                        );
+                      })()}
                     </td>
 
                     {/* Update Status Banner Text (รองรับสีไฮไลต์ด้วย inline style 100%) */}

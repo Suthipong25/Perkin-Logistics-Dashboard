@@ -40,6 +40,7 @@ export default function SoaOverview({
   sort,
   onSort,
   onAgent,
+  agentHeader,
 }: {
   year: number;
   years: number[];
@@ -49,6 +50,8 @@ export default function SoaOverview({
   sort: OverviewSort;
   onSort: (s: OverviewSort) => void;
   onAgent: (name: string) => void;
+  /** หัวคอลัมน์ Agent Name พร้อมเมนูเลือก/เรียงชื่อ */
+  agentHeader: React.ReactNode;
 }) {
   const sortBy = (key: OverviewSort["key"]) =>
     onSort({ key, dir: sort.key === key ? (sort.dir === "asc" ? "desc" : "asc") : key === "name" ? "asc" : "desc" });
@@ -110,14 +113,10 @@ export default function SoaOverview({
             </button>
           ))}
         </div>
-        <div className="overflow-x-auto rounded-lg border border-slate-200">
+        <div className="overflow-auto max-h-[calc(100vh-180px)] rounded-lg border border-slate-200">
           <table className="w-full border-collapse min-w-[1400px] text-[12px] tabular-nums">
             <MonthHead
-              first={
-                <button type="button" onClick={() => sortBy("name")} className="inline-flex items-center gap-1 cursor-pointer">
-                  Agent Name <SortIcon k="name" />
-                </button>
-              }
+              first={agentHeader}
               second="Type"
               total={
                 <button type="button" onClick={() => sortBy("total")} className="inline-flex items-center gap-1 cursor-pointer">
@@ -158,16 +157,18 @@ export default function SoaOverview({
   );
 }
 
+const STICKY = "sticky top-0 z-10 px-3 py-2.5 font-bold shadow-[inset_0_-1px_0_#e2e8f0]";
+
 function MonthHead({ first, second, total = "Total" }: { first: React.ReactNode; second?: React.ReactNode; total?: React.ReactNode }) {
   return (
     <thead className="bg-[#f4f2ee] border-b border-slate-200 text-slate-700">
       <tr className="whitespace-nowrap">
-        <th className="px-3 py-2.5 text-left font-bold">{first}</th>
-        {second && <th className="px-3 py-2.5 text-left font-bold">{second}</th>}
+        <th className={`${STICKY} bg-[#f4f2ee] text-left`}>{first}</th>
+        {second && <th className={`${STICKY} bg-[#f4f2ee] text-left`}>{second}</th>}
         {MONTHS.map((m) => (
-          <th key={m} className="px-3 py-2.5 text-right font-bold">{m}</th>
+          <th key={m} className={`${STICKY} bg-[#f4f2ee] text-right`}>{m}</th>
         ))}
-        <th className="px-3 py-2.5 text-right font-bold bg-[#ebe7e0]">{total}</th>
+        <th className={`${STICKY} bg-[#ebe7e0] text-right`}>{total}</th>
       </tr>
     </thead>
   );
@@ -185,6 +186,7 @@ function MonthRow({
   groupEnd?: boolean;
 }) {
   const isTotal = kind.id === "total";
+  const isDn = kind.id === "dn";
   return (
     <tr className={`${isTotal ? "bg-slate-50 font-bold" : "hover:bg-slate-50"} ${groupEnd ? "border-b-2 border-slate-200" : "border-b border-slate-100"}`}>
       {lead}
@@ -192,9 +194,9 @@ function MonthRow({
       {values.map((v, i) => (
         <td
           key={i}
-          className={`px-3 py-2 text-right whitespace-nowrap ${i === 12 ? "bg-[#f7f5f1] font-bold" : ""} ${isTotal ? totalColor(v) : Math.abs(v) < 0.005 ? "text-slate-300" : ""}`}
+          className={`px-3 py-2 text-right whitespace-nowrap ${i === 12 ? "bg-[#f7f5f1] font-bold" : ""} ${isTotal ? totalColor(v) : Math.abs(v) < 0.005 ? "text-slate-300" : isDn ? "text-[#0d7a5f]" : ""}`}
         >
-          {cell(v)}
+          {isDn && v > 0.004 ? `+${money(v)}` : cell(v)}
         </td>
       ))}
     </tr>

@@ -338,6 +338,11 @@ export default function DashboardClient({
       );
   }, [advanceRows, advState, advQ, advSortDir, advFilter]);
 
+  // แท็บเบราว์เซอร์แสดงหัวข้อของหน้าที่เปิดอยู่
+  useEffect(() => {
+    document.title = `${PAGE_META[page].title} | Perkin Logistics`;
+  }, [page]);
+
   /* ==========================================================================
    * 4. KEYBOARD SHORTCUTS
    * คีย์ลัด Escape สำหรับปิด Drawer หรือเมนูมือถือ
@@ -751,7 +756,7 @@ export default function DashboardClient({
                   <AdvanceImport onImported={setAdvances} showToast={showToast} />
                 </div>
 
-                <div className="overflow-x-auto">
+                <div className="table-scroll">
                   <table className="w-full text-left border-collapse min-w-[1160px]">
                     <thead>
                       <tr className="bg-[#f4f2ee] border-b border-slate-200 text-[12px] font-bold text-slate-700 whitespace-nowrap">
