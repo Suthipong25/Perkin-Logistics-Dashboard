@@ -27,6 +27,10 @@ import React, { useState, useMemo, useEffect } from "react";
 import { BarChart2, TrendingUp, Hash, Info } from "lucide-react";
 import { fmtNum } from "@/lib/dashboard-helpers";
 
+// เดือนปัจจุบัน (เวลาไทย) — ใช้ตรงกับเดือนที่ OverviewView แสดงเมื่อเลือก "ทุกเดือน"
+const NOW_MONTH = new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 7);
+const CURRENT_MONTH = NOW_MONTH.startsWith("2026-") ? NOW_MONTH : "2026-12";
+
 /* ============================================================================
  * TYPE DEFINITIONS
  * ============================================================================ */
@@ -295,7 +299,7 @@ export default function TrendChart({
               setViewMode("daily");
               setHoverIndex(null);
               if (activeMonth === "all") {
-                onSelectMonth("2026-11");
+                onSelectMonth(CURRENT_MONTH);
               }
             }}
             className={`px-3.5 py-1.5 rounded-[6px] transition-[background-color,color,box-shadow] duration-150 cursor-pointer flex items-center gap-2 ${
@@ -332,7 +336,7 @@ export default function TrendChart({
               <span className="text-[#526275] font-medium hidden sm:inline">เดือน:</span>
               <select
                 aria-label="เลือกเดือนสำหรับดูแผนภูมิแท่งรายวัน"
-                value={activeMonth === "all" ? "2026-11" : activeMonth}
+                value={activeMonth === "all" ? CURRENT_MONTH : activeMonth}
                 onChange={(e) => {
                   onSelectMonth(e.target.value);
                   setHoverIndex(null);

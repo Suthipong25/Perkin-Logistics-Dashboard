@@ -16,7 +16,7 @@
  */
 
 import React, { useState, useMemo, useRef, useEffect } from "react";
-import { Search, ChevronDown, Check, X } from "lucide-react";
+import { Search, ChevronDown, Check, X, Layers } from "lucide-react";
 import ColumnFilter, { FilterDateRange, FilterOptions, FilterText } from "./ColumnFilter";
 import { TransportRecord } from "@/types/dashboard";
 import {
@@ -514,10 +514,63 @@ export default function TransportTable({
       </div>
 
       {/* --------------------------------------------------------------------
+       * STATUS FILTER BAR: ตัวกรองด่วนตามสถานะเที่ยวรถ พร้อมจำนวน
+       * -------------------------------------------------------------------- */}
+      <div className="px-4 py-2.5 bg-[#f8fafc] border-b border-[#dce2e8] flex flex-wrap items-center gap-2 text-xs">
+        <span className="font-semibold text-[#073766] flex items-center gap-1.5 mr-1 select-none">
+          <Layers className="w-3.5 h-3.5 text-[#073766]" />
+          <span>สถานะ:</span>
+        </span>
+        <button
+          type="button"
+          onClick={() => {
+            setStatusFilter([]);
+            setTransPage(1);
+          }}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border transition-[background-color,border-color,color,box-shadow] duration-150 ease-out text-xs font-medium cursor-pointer ${
+            statusFilter.length === 0
+              ? "bg-[#071a2f] border-[#071a2f] text-white shadow-sm font-semibold"
+              : "bg-white border-[#dce2e8] text-[#526275] hover:bg-slate-100 hover:text-[#102238]"
+          }`}
+        >
+          <span>ทั้งหมด</span>
+          <span
+            className={`px-1.5 text-[11px] rounded-md font-mono font-semibold ${
+              statusFilter.length === 0 ? "bg-white/20 text-white" : "bg-slate-100 text-[#526275]"
+            }`}
+          >
+            {fmtNum(beforeStatus.length)}
+          </span>
+        </button>
+        {statusOptions.map((s) => {
+          const isActive = statusFilter.length === 1 && statusFilter[0] === s.key;
+          const style = STATUS_STYLE[s.key];
+          return (
+            <button
+              key={s.key}
+              type="button"
+              title={`${s.label} (คลิกเพื่อกรอง / คลิกซ้ำเพื่อยกเลิก)`}
+              onClick={() => {
+                setStatusFilter(isActive ? [] : [s.key]);
+                setTransPage(1);
+              }}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border transition-[background-color,border-color,color,box-shadow] duration-150 ease-out text-xs font-medium cursor-pointer ${
+                isActive ? `${style.badge} shadow-sm font-semibold ring-1 ring-current` : `${style.badge} hover:shadow-sm`
+              }`}
+            >
+              <span className={`w-1.5 h-1.5 rounded-full ${style.dot}`} />
+              <span>{s.key}</span>
+              <span className="px-1.5 text-[11px] rounded-md font-mono font-semibold bg-white/70">{fmtNum(s.count)}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* --------------------------------------------------------------------
        * TABLE: รายการเที่ยวรถในตารางเดินรถ
        * -------------------------------------------------------------------- */}
       <div className="table-scroll">
-        <table className="w-full text-left border-collapse min-w-[1280px]">
+        <table className="w-full text-left border-collapse min-w-[1420px]">
           <thead>
             <tr className="bg-[#f4f2ee] border-b border-slate-200 text-[12px] font-bold text-slate-700 whitespace-nowrap">
               <th className="py-3.5 pl-4 pr-1 w-10 text-right text-slate-400">#</th>
@@ -545,6 +598,7 @@ export default function TransportTable({
               <th className="py-3.5 px-3">From</th>
               <th className="py-3.5 px-3">To</th>
               <th className="py-3.5 px-3">Delivery By</th>
+              <th className="py-3.5 px-3">รถ</th>
               <th className="py-3.5 px-3">
                 <ColumnFilter
                   label="Delivery Actually Date"
@@ -589,7 +643,7 @@ export default function TransportTable({
           <tbody className="divide-y divide-slate-100 text-[13px] tabular-nums">
             {filteredTransport.length === 0 && (
               <tr>
-                <td colSpan={10} className="py-12 px-4 text-center text-slate-500">
+                <td colSpan={11} className="py-12 px-4 text-center text-slate-500">
                   ไม่พบเที่ยวรถที่ตรงกับตัวกรอง
                 </td>
               </tr>
@@ -659,6 +713,24 @@ export default function TransportTable({
                       >
                         {deliveryBy}
                       </span>
+                    ) : (
+                      dash
+                    )}
+                  </td>
+
+                  {/* รถ: ขนาด/ประเภทรถ + ทะเบียน */}
+                  <td className="py-3 px-3 max-w-[170px] text-xs">
+                    {r.truckType || r.plateNo ? (
+                      <>
+                        <div className="truncate font-semibold text-slate-800" title={r.truckType || ""}>
+                          {r.truckType || dash}
+                        </div>
+                        {r.plateNo && (
+                          <div className="truncate text-[11px] text-slate-500" title={r.plateNo}>
+                            ทะเบียน {r.plateNo}
+                          </div>
+                        )}
+                      </>
                     ) : (
                       dash
                     )}
