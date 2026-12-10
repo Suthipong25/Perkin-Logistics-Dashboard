@@ -332,8 +332,9 @@ def main():
                     "jobNo": job_no,
                     "service": service,
                     "serviceLabel": label,
-                    "status": "In Progress" if '2026-11' in month_key or '2026-12' in month_key else "Completed",
-                    "statusDetail": "Job Control" if '2026-11' in month_key or '2026-12' in month_key else "Job Complete",
+                    # รายงาน FWD ไม่มีคอลัมน์สถานะ: งานเดือนปัจจุบันเริ่มที่ Booking (ไม่บังคับเป็น Job Control)
+                    "status": "Booking" if '2026-11' in month_key or '2026-12' in month_key else "Completed",
+                    "statusDetail": "Job Booking Request" if '2026-11' in month_key or '2026-12' in month_key else "Job Complete",
                     "statusRaw": "Job Booking",
                     "customer": local_cust,
                     "consignee": local_cust,
@@ -462,8 +463,9 @@ def main():
                     "jobNo": job_no,
                     "service": service,
                     "serviceLabel": label,
-                    "status": "In Progress" if '2026-11' in month_key else "Completed",
-                    "statusDetail": "Job Control" if '2026-11' in month_key else "Job Complete",
+                    # รายงาน FWD ไม่มีคอลัมน์สถานะ: งานเดือนปัจจุบันเริ่มที่ Booking (ไม่บังคับเป็น Job Control)
+                    "status": "Booking" if '2026-11' in month_key or '2026-12' in month_key else "Completed",
+                    "statusDetail": "Job Booking Request" if '2026-11' in month_key or '2026-12' in month_key else "Job Complete",
                     "statusRaw": "Job Booking",
                     "customer": consignee if 'Import' in service else shipper,
                     "consignee": consignee,

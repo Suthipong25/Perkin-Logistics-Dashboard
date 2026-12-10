@@ -330,7 +330,13 @@ export const FREIGHT_ROW_PREFIX = "freight:";
  */
 export function freightToJobRecord(r: FreightRecord): JobRecord {
   const st = r.status.toLowerCase();
-  const status: JobRecord["status"] = st.includes("complete") ? "Completed" : st.includes("control") ? "In Progress" : "Booking";
+  const status: JobRecord["status"] = st.includes("complete")
+    ? "Completed"
+    : st.includes("cancel")
+      ? "Cancelled"
+      : st.includes("control") || st.includes("wait")
+        ? "In Progress"
+        : "Booking";
   const exp = r.mode === "SE" || r.mode === "AE";
   const primary = exp ? r.etd || r.eta : r.eta || r.etd;
   const month = (primary || r.jobDate || "").slice(0, 7) || null;

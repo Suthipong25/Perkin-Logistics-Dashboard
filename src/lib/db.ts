@@ -1,6 +1,9 @@
 import { Pool, PoolClient } from "pg";
 import { AdvanceRecord, JobRecord, TransportRecord } from "@/types/dashboard";
 import type { FreightDataset, FreightRecord } from "@/lib/freight-parser";
+import { FREIGHT_ROW_PREFIX, freightToJobRecord } from "@/lib/freight-parser";
+import { classifyJob } from "@/lib/dashboard-helpers";
+import { diffStages, fetchJobStages, insertStageChanges, stageOf } from "@/lib/stage-log";
 import type { SoaData, SoaSnapshot } from "@/lib/soa-parser";
 
 let pool: Pool | null = null;
@@ -349,6 +352,15 @@ export async function updateJobInPostgres(
     const client = await poolInstance.connect();
     try {
       await client.query("BEGIN");
+      // สถานะเดิมก่อนแก้ (ใช้บันทึก log สถานะ)
+      const touchesStatus = ["status", "statusDetail", "statusRaw"].some((k) => k in effectivePatch);
+      const before = touchesStatus
+        ? await client.query(
+            `SELECT id, status, status_detail, status_raw FROM public.jobs
+              WHERE job_no = $1${rowId ? " AND id = $2" : ""} FOR UPDATE`,
+            rowId ? [jobNo, rowId] : [jobNo]
+          )
+        : null;
       const result = await client.query(
         `UPDATE public.jobs SET ${setClauses.join(", ")} WHERE ${whereClause}`,
         values
@@ -357,6 +369,18 @@ export async function updateJobInPostgres(
       if (result.rowCount !== 1) {
         await client.query("ROLLBACK");
         return false;
+      }
+      if (before && before.rows.length === 1) {
+        const r = before.rows[0];
+        const prev = stageOf(r.status, r.status_detail, r.status_raw);
+        const next = stageOf(
+          effectivePatch.status ?? r.status,
+          effectivePatch.statusDetail ?? r.status_detail,
+          effectivePatch.statusRaw ?? r.status_raw
+        );
+        if (prev !== next) {
+          await insertStageChanges(client, [{ key: String(r.id), prev, next, source: "web_edit" }]);
+        }
       }
 
       for (const [key, val] of Object.entries(effectivePatch)) {
@@ -402,11 +426,16 @@ const JOB_COLS = [
   "gross_weight", "cbm", "commodity", "cs_name", "data_source"
 ];
 
+/** รหัสแถวงานที่ใช้เป็น primary key (เหมือนกันทั้งตอนบันทึกและตอนเก็บ log สถานะ) */
+function jobRowId(j: JobRecord, idx: number): string {
+  return j.id || `${j.month || "M"}_${j.sourceRow || (idx + 1)}_${j.jobNo || "UNKNOWN"}`;
+}
+
 async function executeJobsUpsertOnPool(poolInstance: Pool, jobs: JobRecord[], chunkSize = 100): Promise<number> {
   // Deduplicate by primary key `id` to prevent PostgreSQL "ON CONFLICT DO UPDATE command cannot affect row a second time"
   const dedupedMap = new Map<string, JobRecord>();
   jobs.forEach((j, idx) => {
-    const rowId = j.id || `${j.month || "M"}_${j.sourceRow || (idx + 1)}_${j.jobNo || "UNKNOWN"}`;
+    const rowId = jobRowId(j, idx);
     dedupedMap.set(rowId, { ...j, id: rowId });
   });
   const uniqueJobs = Array.from(dedupedMap.values());
@@ -525,7 +554,20 @@ export async function upsertJobsToPostgres(
   if (!p) return { success: false, total: 0, error: "No DATABASE_URL configured" };
 
   try {
+    // อ่านสถานะเดิมก่อนบันทึก เพื่อเก็บ log การเปลี่ยนสถานะ (ไม่ให้ log ทำให้การบันทึกล้ม)
+    const keyed = jobs.map((j, idx) => ({ key: jobRowId(j, idx), stage: classifyJob(j) }));
+    const before = await fetchJobStages(p, keyed.map((k) => k.key)).catch((err) => {
+      console.warn("[DB] stage log read warning:", err?.message);
+      return null;
+    });
+
     const total = await executeJobsUpsertOnPool(p, jobs);
+
+    if (before) {
+      await insertStageChanges(p, diffStages(before, keyed, "upload")).catch((err) => {
+        console.warn("[DB] stage log write warning:", err?.message);
+      });
+    }
     
     // Also sync to local LAN PostgreSQL if accessible
     const localP = getLocalDbPool();
@@ -695,6 +737,19 @@ export async function replaceFreightInPostgres(
   try {
     client = await p.connect();
     await client.query("BEGIN");
+    // สถานะ Freight เดิม เพื่อเก็บ log การเปลี่ยนสถานะ
+    const freightStage = (r: FreightRecord) => classifyJob(freightToJobRecord(r));
+    const prevRes = await client.query(`SELECT job_no, data FROM public.freight_jobs`);
+    const beforeStages = new Map(
+      prevRes.rows
+        .filter((r) => r.data && typeof r.data === "object")
+        .map((r) => [`${FREIGHT_ROW_PREFIX}${r.job_no}`, freightStage(r.data as FreightRecord)] as const)
+    );
+    const stageChanges = diffStages(
+      beforeStages,
+      dataset.records.map((r) => ({ key: `${FREIGHT_ROW_PREFIX}${r.jobNo}`, stage: freightStage(r) })),
+      "freight_upload"
+    );
     const CHUNK = 200;
     for (let i = 0; i < dataset.records.length; i += CHUNK) {
       const chunk = dataset.records.slice(i, i + CHUNK);
@@ -720,6 +775,7 @@ export async function replaceFreightInPostgres(
       dataset.sources,
       dataset.records.length,
     ]);
+    await insertStageChanges(client, stageChanges);
     await client.query("COMMIT");
     return { success: true, total: dataset.records.length };
   } catch (err: any) {

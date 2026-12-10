@@ -77,6 +77,7 @@ export default function CompanyJobsView({ jobs, onSelectJobNo, onOpenFreight }: 
   const [service, setService] = useState("all");
   const [chartKey, setChartKey] = useState("all");
   const [openKey, setOpenKey] = useState<string | null>(null);
+  const [rankMode, setRankMode] = useState<"top10" | "all">("top10");
 
   const companies = useMemo(() => {
     const map = new Map<string, CompanyAgg & { names: Map<string, number> }>();
@@ -114,6 +115,7 @@ export default function CompanyJobsView({ jobs, onSelectJobNo, onOpenFreight }: 
   const unnamed = total - named.reduce((s, c) => s + countOf(c), 0);
   const top10 = named.slice(0, 10);
   const top10Max = Math.max(1, ...top10.map(countOf));
+  const ranked = rankMode === "all" ? named : top10;
   const top10Share = total ? Math.round((top10.reduce((s, c) => s + countOf(c), 0) / total) * 100) : 0;
 
   const byMonth = MONTHS.map((_, i) => companies.reduce((s, c) => s + c.byMonth[i], 0));
@@ -260,14 +262,43 @@ export default function CompanyJobsView({ jobs, onSelectJobNo, onOpenFreight }: 
 
       {/* TOP 10 */}
       <section className="bg-white rounded-[12px] border border-slate-200/90 shadow-[0_1px_3px_rgba(0,0,0,0.05)] p-5">
-        <h2 className="text-sm font-bold text-[#102238] flex items-center gap-2 mb-3">
-          <Trophy className="w-4 h-4 text-[#f56a22]" /> Top 10 บริษัท · {periodLabel}
-        </h2>
-        {top10.length === 0 ? (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-bold text-[#102238] flex items-center gap-2">
+            <Trophy className="w-4 h-4 text-[#f56a22]" />
+            {rankMode === "all" ? `ทุกบริษัท (${fmtNum(named.length)})` : "Top 10 บริษัท"} · {periodLabel}
+          </h2>
+          <div className="inline-flex rounded-lg bg-slate-100 p-0.5" role="group" aria-label="จำนวนบริษัทที่แสดง">
+            {(
+              [
+                ["top10", "Top 10"],
+                ["all", `ทุกบริษัท (${fmtNum(named.length)})`],
+              ] as const
+            ).map(([k, label]) => (
+              <button
+                key={k}
+                type="button"
+                aria-pressed={rankMode === k}
+                onClick={() => setRankMode(k)}
+                className={`px-3 py-1 rounded-md text-xs font-semibold cursor-pointer transition-colors ${
+                  rankMode === k ? "bg-[#0c2340] text-white shadow-xs" : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+        {ranked.length === 0 ? (
           <p className="py-10 text-center text-sm text-slate-500">ยังไม่มีข้อมูลงานในช่วงที่เลือก</p>
         ) : (
-          <ol className="grid grid-cols-1 lg:grid-cols-2 lg:grid-rows-5 lg:grid-flow-col gap-x-8 gap-y-1">
-            {top10.map((c, i) => (
+          <ol
+            className={
+              rankMode === "all"
+                ? "grid grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-1 max-h-[560px] overflow-y-auto pr-1"
+                : "grid grid-cols-1 lg:grid-cols-2 lg:grid-rows-5 lg:grid-flow-col gap-x-8 gap-y-1"
+            }
+          >
+            {ranked.map((c, i) => (
               <li key={c.key} className="min-w-0">
                 <button
                   type="button"

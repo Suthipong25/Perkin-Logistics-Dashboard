@@ -9,8 +9,7 @@ import {
   fmtMonth,
   serviceMeta,
   daysOpen,
-  isExportJob,
-  isValidIso,
+  jobDeadline,
   parseUpdateStatus,
 } from "@/lib/dashboard-helpers";
 
@@ -43,13 +42,7 @@ export function OverdueJobsTable({
               รายการงานที่ต้องเร่งติดตาม
             </h2>
             <span className="text-xs px-2.5 py-0.5 rounded-full font-mono font-bold bg-rose-50 text-rose-700 border border-rose-200">
-              {(() => {
-                // ตารางแสดงสูงสุด 10 รายการ จึงบอกยอดรวมของชุดที่แสดงด้วย
-                const total = stats.isShowingAllFallback || stats.overdue === 0 ? stats.allOverdueCount : stats.overdue;
-                return total > stats.exceptions.length
-                  ? `แสดง ${stats.exceptions.length} จาก ${total} งาน`
-                  : `${stats.exceptions.length} งาน`;
-              })()}
+              {fmtNum(stats.exceptions.length)} งาน
             </span>
           </div>
           <p className="text-xs text-slate-500 mt-1">
@@ -59,7 +52,7 @@ export function OverdueJobsTable({
                 รอบเดือน {fmtMonth(monthFilter)} ปิดงานครบ 100% แล้ว · แสดงงานค้างจากทั้งระบบ ({stats.allOverdueCount} งาน)
               </span>
             ) : (
-              `รายการงานสถานะ Booking, Control และ Waiting ที่ผ่านกำหนด ETA/ETD แล้ว (${stats.overdue} งาน)`
+              `งาน Shipment และ Freight สถานะ Booking, Control, Waiting ที่เลยกำหนดแล้ว · Export ดู ETD, Import ดู ETA (${stats.exceptions.length} งาน)`
             )}
           </p>
         </div>
@@ -83,9 +76,9 @@ export function OverdueJobsTable({
         </div>
       </div>
 
-      <div className="overflow-x-auto">
+      <div className="overflow-auto max-h-[560px]">
         <table className="w-full text-left border-collapse">
-          <thead>
+          <thead className="sticky top-0 z-10">
             <tr className="bg-[#f5f6f8] border-b border-[#dce2e8] text-[11.5px] font-semibold uppercase tracking-wider text-[#526275] whitespace-nowrap">
               <th className="py-3 px-4">Job No</th>
               <th className="py-3 px-3">บริการ</th>
@@ -113,11 +106,8 @@ export function OverdueJobsTable({
             ) : (
               stats.exceptions.map((j) => {
                 const sm = serviceMeta(j.service);
-                // ใช้ลำดับวันที่เดียวกับ daysOpen: ETA (ขาเข้า) -> ETD -> วันเปิดงาน
-                const useEta = !isExportJob(j) && isValidIso(j.eta);
-                const useEtd = !useEta && isValidIso(j.etd);
-                const displayDate = useEta ? j.eta : useEtd ? j.etd : j.jobDate;
-                const dateLabel = useEta ? "ETA" : useEtd ? "ETD" : "เปิดงาน";
+                // เดียวกับ daysOpen: Export = ETD, Import = ETA (ไม่มีจึงใช้วันเปิดงาน)
+                const { date: displayDate, label: dateLabel } = jobDeadline(j);
                 const age = daysOpen(j);
 
                 return (
