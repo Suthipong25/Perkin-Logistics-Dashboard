@@ -412,6 +412,13 @@ export default function JobsTable({
       const csSet = new Set(selectedCs);
       baseList = baseList.filter((j) => matchesCsSet(j, csSet));
     }
+    // เปิด "เฉพาะงานเกินกำหนด" → นับเฉพาะงานค้างที่เลยกำหนด (เหมือนตาราง)
+    if (overdueOnly) {
+      baseList = baseList.filter((j) => {
+        const a = daysOpen(j);
+        return isOpen(j) && a !== null && a > 0;
+      });
+    }
 
     const counts: Record<string, number> = {
       all: baseList.length,
@@ -426,7 +433,7 @@ export default function JobsTable({
       counts[classifyJob(j)]++;
     }
     return counts;
-  }, [jobs, selectedMonths, serviceFilter, selectedCustomers, selectedCs]);
+  }, [jobs, selectedMonths, serviceFilter, selectedCustomers, selectedCs, overdueOnly]);
 
   /* ==========================================================================
    * 2. FILTERED & SORTED JOBS (MEMOIZED)

@@ -138,7 +138,13 @@ export default function FreightView({ dataset, onDatasetChange, showToast, initi
   const fileRef = useRef<HTMLInputElement>(null);
 
   const months = useMemo(
-    () => Array.from(new Set(records.map((r) => r.jobDate.slice(0, 7)).filter(Boolean))).sort().reverse(),
+    () => {
+      // ใส่เดือนปัจจุบัน (เวลาไทย) เสมอ แม้ยังไม่มีงานเปิดในเดือนนั้น
+      const current = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 7);
+      const set = new Set(records.map((r) => r.jobDate.slice(0, 7)).filter(Boolean));
+      set.add(current);
+      return Array.from(set).sort().reverse();
+    },
     [records]
   );
 
