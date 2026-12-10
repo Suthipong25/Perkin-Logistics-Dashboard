@@ -21,6 +21,7 @@
  */
 import * as XLSX from "xlsx";
 import { JobRecord } from "@/types/dashboard";
+import { classifyJob, isStageAdvance } from "@/lib/dashboard-helpers";
 import { AMBIGUOUS_NOTE, JobIndex, buildJobIndex, excludeFreightRowsForShipping, resolveJob } from "@/lib/job-match";
 
 const thaiDecoder = new TextDecoder("windows-874");
@@ -192,6 +193,7 @@ function checkJobDiff(
     declarationNo?: string | null;
     customsStatus?: string | null;
     status?: string | null;
+    statusDetail?: string | null;
     hasExplicitStatus?: boolean;
     csName?: string | null;
     customer?: string | null;
@@ -264,10 +266,19 @@ function checkJobDiff(
   const isCustomsChanged = customsDiffs.length > 0;
 
   const statusDiffs: string[] = [];
-  if (incoming.hasExplicitStatus && incoming.status && incoming.status !== matchJob.status) {
-    statusDiffs.push(`สถานะงาน: ${matchJob.status || "-"} ➔ ${incoming.status}`);
-  } else if (incoming.customsStatus === "0409" && matchJob.status !== "Completed") {
-    statusDiffs.push(`สถานะงาน: ${matchJob.status || "-"} ➔ Completed (0409)`);
+  // เทียบระดับสถานะย่อย (Booking/Control/Waiting/Complete) และยอมเฉพาะการเดินหน้า
+  const exStage = classifyJob(matchJob);
+  if (incoming.hasExplicitStatus && incoming.status) {
+    const incStage = classifyJob({
+      status: incoming.status,
+      statusDetail: incoming.statusDetail || "",
+      statusRaw: "",
+    } as JobRecord);
+    if (isStageAdvance(exStage, incStage)) {
+      statusDiffs.push(`สถานะงาน: ${matchJob.statusDetail || matchJob.status || "-"} ➔ ${incoming.statusDetail || incoming.status}`);
+    }
+  } else if (incoming.customsStatus === "0409" && isStageAdvance(exStage, "Completed")) {
+    statusDiffs.push(`สถานะงาน: ${matchJob.statusDetail || matchJob.status || "-"} ➔ Job Complete (0409)`);
   }
   const isStatusChanged = statusDiffs.length > 0;
 
@@ -848,7 +859,8 @@ function parseSheetRows(
     // แปลงสถานะจากคอลัมน์ STATUS JOB และรหัสใบขน (0109-0409) ให้ตรงกับมาตรฐาน Dashboard
     // hasExplicitStatus = true เมื่อไฟล์มีคอลัมน์ STATUS JOB จริง (เพื่อให้ StagingUploadView ยอมอัปเดตสถานะทับได้)
     const stLower = stRaw.toLowerCase();
-    const hasExplicitStatus = Boolean(stRaw);
+    // นับเป็นสถานะที่ระบุชัดเฉพาะข้อความที่รู้จัก — ข้อความอื่นไม่ทับสถานะเดิมเป็น Job Control
+    const hasExplicitStatus = /complete|เสร็จ|cancel|ยกเลิก|wait|รอ|booking|request|control/.test(stLower);
     let parsedStatus = "In Progress";
     let parsedStatusDetail = "Job Control";
     if (customsSt === "0409" || stLower.includes("complete") || stLower.includes("เสร็จ")) {
@@ -861,9 +873,9 @@ function parseSheetRows(
     } else if (stLower.includes("wait") || stLower.includes("รอ")) {
       parsedStatus = "In Progress";
       parsedStatusDetail = "Job Waiting";
-    } else if (stLower.includes("booking")) {
+    } else if (stLower.includes("booking") || stLower.includes("request")) {
       parsedStatus = "Booking";
-      parsedStatusDetail = "Job Booking";
+      parsedStatusDetail = "Job Booking Request";
     }
 
     let gwVal: number | null = null;
@@ -908,6 +920,7 @@ function parseSheetRows(
         containerType: val(idxCntr),
         customsStatus: customsSt,
         status: parsedStatus,
+        statusDetail: parsedStatusDetail,
         hasExplicitStatus,
         csName: val(idxCs),
         customer,

@@ -146,11 +146,18 @@ export function getJobMonth(job: JobRecord): string | null {
  * - งานขาเข้า (Import): ยึดตาม ETA (วันเรือ/เครื่องบินถึงไทย) หากมีข้อมูล เพื่อไม่ให้เกิด false overdue ระหว่างที่เรือยังเดินทางอยู่กลางทะเล
  * - งานขาออก (Export): ยึดตาม ETD (วันเรือ/เครื่องบินตัดรอบออกจากไทย)
  */
+export function jobDeadline(job: JobRecord): { date: string | null; label: "ETD" | "ETA" | "เปิดงาน" } {
+  if (isExportJob(job)) {
+    if (isValidIso(job.etd)) return { date: job.etd!, label: "ETD" };
+  } else if (isValidIso(job.eta)) {
+    return { date: job.eta!, label: "ETA" };
+  }
+  return { date: isValidIso(job.jobDate) ? job.jobDate! : null, label: "เปิดงาน" };
+}
+
 export function daysOpen(job: JobRecord): number | null {
-  const isExport = isExportJob(job);
-  const targetDateStr = (!isExport && job.eta && isValidIso(job.eta))
-    ? job.eta
-    : (job.etd && isValidIso(job.etd) ? job.etd : job.jobDate);
+  // Export ใช้ ETD, Import ใช้ ETA (ไม่มีจึงใช้วันเปิดงาน)
+  const targetDateStr = jobDeadline(job).date;
   if (!isValidIso(targetDateStr)) return null;
 
   // Sanity Guard: ป้องกันวันค้างเทียม (False Overdue) จากวันที่สลับฟอร์แมต
@@ -223,6 +230,19 @@ export function classifyJob(job: JobRecord): JobStage {
     return "Waiting";
   }
   return "Control";
+}
+
+/** ลำดับขั้นสถานะงาน (Booking → Control → Waiting → Complete) */
+const STAGE_RANK: Record<JobStage, number> = { Booking: 0, Control: 1, Waiting: 2, Completed: 3, Cancelled: -1 };
+
+/**
+ * อนุญาตเปลี่ยนสถานะเมื่อเดินหน้าเท่านั้น (กันไฟล์เก่าดึงงานที่ไปไกลแล้วกลับเป็น Job Control)
+ * การยกเลิก/ยกเลิกการยกเลิกงาน (Cancelled) ยอมรับเสมอเพราะไฟล์ต้องระบุชัด
+ */
+export function isStageAdvance(from: JobStage, to: JobStage): boolean {
+  if (from === to) return false;
+  if (from === "Cancelled" || to === "Cancelled") return true;
+  return STAGE_RANK[to] > STAGE_RANK[from];
 }
 
 /**

@@ -1,4 +1,5 @@
 import { JobRecord, TransportRecord } from "@/types/dashboard";
+import { classifyJob, isStageAdvance } from "@/lib/dashboard-helpers";
 
 export interface StagingRecord {
   id: string;
@@ -173,7 +174,13 @@ export function buildUpdatedJob(existing: JobRecord, stg: any): JobRecord {
   if (stg.grossWeight !== null && stg.grossWeight !== undefined) updated.grossWeight = stg.grossWeight;
   if (stg.cbm !== null && stg.cbm !== undefined) updated.cbm = stg.cbm;
 
-  if (stg.isStatusChanged && stg.hasExplicitStatus && stg.status) {
+  // กันสถานะถอยหลัง: ใช้สถานะใหม่เฉพาะเมื่อเดินหน้า (หรือยกเลิกงาน)
+  const stgStage = classifyJob({
+    status: stg.status,
+    statusDetail: stg.statusDetail || "",
+    statusRaw: stg.statusRaw || "",
+  } as JobRecord);
+  if (stg.isStatusChanged && stg.hasExplicitStatus && stg.status && isStageAdvance(classifyJob(existing), stgStage)) {
     updated.status = stg.status;
     if (stg.statusDetail) updated.statusDetail = stg.statusDetail;
     if (stg.statusRaw) updated.statusRaw = stg.statusRaw;

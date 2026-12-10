@@ -19,7 +19,7 @@
  * ============================================================================
  */
 
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { JobRecord, TransportRecord } from "@/types/dashboard";
 import {
   MONTH_FILTER_OPTIONS,
@@ -33,6 +33,8 @@ import {
   tripMonth,
   tripStage,
   tripDay,
+  isExportJob,
+  isValidIso,
 } from "@/lib/dashboard-helpers";
 import TrendChart, { SERIES_LIST } from "./TrendChart";
 import { FREIGHT_ROW_PREFIX } from "@/lib/freight-parser";
@@ -81,7 +83,22 @@ export default function OverviewView({
    * 1. COMPUTED STATISTICS (MEMOIZED)
    * คำนวณสรุปสถิติ KPI ตามเงื่อนไขเดือนที่เลือก เพื่อให้ Dashboard อัปเดตทันที
    * ========================================================================== */
+  // งาน SH ที่ไม่มี ETA/ETD ของตัวเอง → ยืมจากงาน Join (เช่น SH… Join SI…)
+  const jobsWithDeadline = useMemo(() => {
+    const byNo = new Map<string, JobRecord>();
+    for (const j of jobs) if (j.jobNo && j.service !== "Transport") byNo.set(j.jobNo.trim().toUpperCase(), j);
+    return jobs.map((j) => {
+      if (!j.joinNo || j.service === "Transport") return j;
+      const exp = isExportJob(j);
+      if (exp ? isValidIso(j.etd) : isValidIso(j.eta)) return j;
+      const src = byNo.get(j.joinNo.trim().toUpperCase());
+      if (!src) return j;
+      return exp ? { ...j, etd: src.etd || j.etd } : { ...j, eta: src.eta || j.eta };
+    });
+  }, [jobs]);
+
   const stats = useMemo(() => {
+    const jobs = jobsWithDeadline;
     const targetJobs =
       monthFilter === "all"
         ? jobs
@@ -179,20 +196,21 @@ export default function OverviewView({
     // คำนวณงานค้างเลยกำหนด
     const allOverdueJobs = jobs
       .map((j) => ({ ...j, _age: daysOpen(j) }))
-      .filter((j) => j.service !== "Transport" && !isFreightRow(j) && isOpen(j) && j._age !== null && j._age > 0)
+      .filter((j) => j.service !== "Transport" && isOpen(j) && j._age !== null && j._age > 0)
       .sort((a, b) => (b._age || 0) - (a._age || 0));
 
     const monthOverdueJobs = targetJobs
       .map((j) => ({ ...j, _age: daysOpen(j) }))
-      .filter((j) => j.service !== "Transport" && !isFreightRow(j) && isOpen(j) && j._age !== null && j._age > 0)
+      .filter((j) => j.service !== "Transport" && isOpen(j) && j._age !== null && j._age > 0)
       .sort((a, b) => (b._age || 0) - (a._age || 0));
 
     const isShowingAllFallback =
       monthFilter !== "all" && monthOverdueJobs.length === 0 && allOverdueJobs.length > 0;
 
+    // แสดงงานค้างทั้งหมด (Shipment + Freight)
     const exceptions = isShowingAllFallback
-      ? allOverdueJobs.slice(0, 10)
-      : (monthOverdueJobs.length > 0 ? monthOverdueJobs.slice(0, 10) : allOverdueJobs.slice(0, 10));
+      ? allOverdueJobs
+      : (monthOverdueJobs.length > 0 ? monthOverdueJobs : allOverdueJobs);
 
     const allOverdueCount = allOverdueJobs.length;
     // ชิปเมนต์ (ไม่รวมแถว Transport ในตารางงาน) + เที่ยวรถจากตารางเดินรถ
@@ -206,6 +224,37 @@ export default function OverviewView({
     const open =
       targetShipments.filter((j) => isOpen(j)).length +
       targetTrips.filter((t) => tripStage(t) === "Control").length;
+
+    // แยก 3 ส่วนสำหรับ KPI: Shipment (SEA/AIR) · Transport (เที่ยวรถ) · Freight (แท็บ AIR/OCEAN FREIGHT)
+    const isOverdueJob = (j: JobRecord) => {
+      const age = daysOpen(j);
+      return isOpen(j) && age !== null && age > 0;
+    };
+    const jobSegment = (list: JobRecord[]) => ({
+      total: list.length,
+      completed: list.filter((j) => j.status === "Completed").length,
+      open: list.filter((j) => isOpen(j)).length,
+      booking: list.filter((j) => classifyJob(j) === "Booking").length,
+      control: list.filter((j) => classifyJob(j) === "Control").length,
+      waiting: list.filter((j) => classifyJob(j) === "Waiting").length,
+      overdue: list.filter(isOverdueJob).length as number | null,
+    });
+    const segments = {
+      shipment: jobSegment(targetShipments.filter((j) => !isFreightRow(j))),
+      freight: jobSegment(targetShipments.filter((j) => isFreightRow(j))),
+      transport: {
+        total: targetTrips.length,
+        completed: targetTrips.filter((t) => tripStage(t) === "Completed").length,
+        open: targetTrips.filter((t) => tripStage(t) === "Control").length,
+        booking: 0,
+        control: targetTrips.filter((t) => tripStage(t) === "Control").length,
+        waiting: 0,
+        overdue: null as number | null, // เที่ยวรถไม่มี ETD
+      },
+    };
+
+    // ยอดหลักกล่อง "เลยกำหนด ETD" = Shipment + Freight ให้ตรงกับแถวแยกส่วน
+    overdue = (segments.shipment.overdue || 0) + (segments.freight.overdue || 0);
 
     const bookingCount = matrixTotals.booking;
     const controlCount = matrixTotals.control;
@@ -230,11 +279,12 @@ export default function OverviewView({
       controlCount,
       waitingCount,
       services,
+      segments,
       matrixRows,
       matrixTotals,
       exceptions,
     };
-  }, [jobs, transport, monthFilter]);
+  }, [jobsWithDeadline, transport, monthFilter]);
 
   /* ==========================================================================
    * 1.1 MULTI-SERVICE & TRANSPORT TREND DATA (12 เดือน & รายวัน 1-31)
@@ -270,15 +320,18 @@ export default function OverviewView({
     };
   };
 
-  // วันที่อ้างอิงของงาน: ขาออกใช้ ETD, ขาเข้าใช้ ETA
+  // วันที่อ้างอิงของงาน: Export ใช้ ETD, Import ใช้ ETA (ไม่มีค่อย fallback วันอื่น)
   const jobDayKey = (j: JobRecord) => {
     const s = (j.service || "").toLowerCase();
     const jn = (j.jobNo || "").toUpperCase();
     const isExp = s.includes("export") || /^(SH)?(SE|AE)/.test(jn);
     const isImp = s.includes("import") || /^(SH)?(SI|AI)/.test(jn);
-    if (isExp) return j.etd || j.jobDate || "";
-    if (isImp) return j.eta || j.jobDate || j.etd || "";
-    return j.jobDate || j.etd || j.eta || "";
+    const d = isExp
+      ? j.etd || j.eta || j.jobDate
+      : isImp
+        ? j.eta || j.etd || j.jobDate
+        : j.etd || j.eta || j.jobDate;
+    return String(d || "");
   };
 
   const buildMonths = (list: JobRecord[], trips: TransportRecord[]) =>
@@ -303,7 +356,8 @@ export default function OverviewView({
   const buildDaily = (list: JobRecord[], trips: TransportRecord[]) => {
     const [year, month] = activeTargetMonth.split("-").map(Number);
     const daysInMonth = new Date(year || 2026, month || 11, 0).getDate();
-    const monthJobs = list.filter((j) => getJobMonth(j) === activeTargetMonth);
+    // จับงานทั้งหมดจากวัน ETD/ETA โดยตรง (ไม่อิงเดือนของชีต) — งานที่ ETD/ETA ตกเดือนนี้จะถูกนับครบ
+    const monthJobs = list.filter((j) => jobDayKey(j).startsWith(activeTargetMonth));
     const monthName = THAI_MONTH_SHORT[(month || 11) - 1] || "";
     return Array.from({ length: daysInMonth }, (_, idx) => {
       const day = idx + 1;
@@ -331,17 +385,98 @@ export default function OverviewView({
     [jobs, transport, activeTargetMonth]
   );
 
-  // ข้อมูล 4 กราฟแยกตามสถานะงาน
-  const stageCharts = useMemo(
-    () =>
-      STAGE_CHARTS.map((s) => {
-        const list = jobs.filter((j) => classifyJob(j) === s.key);
-        const trips = transport.filter((t) => tripStage(t) === s.key);
-        return { ...s, months: buildMonths(list, trips), daily: buildDaily(list, trips) };
-      }),
+  /* --------------------------------------------------------------------------
+   * 4 กราฟสถานะ: นับตาม "วันที่งานเข้าแต่ละสถานะ" (log สะสม ไม่หักออกเมื่องานเดินต่อ)
+   * - มี log ใน job_history → ใช้วันที่จาก log
+   * - ไม่มี log (งานก่อนเริ่มเก็บ log) → ประมาณจากวันที่ในงาน:
+   *   Booking = วันเปิดงาน, Control = ETD (Export) / ETA (Import), Waiting/Complete = วันเคลียร์
+   * -------------------------------------------------------------------------- */
+  const [stageLog, setStageLog] = useState<{ key: string; stage: JobStage; date: string }[]>([]);
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/stage-log", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (alive && Array.isArray(d?.entries)) setStageLog(d.entries);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [jobs]);
+
+  const stageCharts = useMemo(() => {
+    const ORDER: JobStage[] = ["Booking", "Control", "Waiting", "Completed"];
+    const firstDate = new Map<string, Map<JobStage, string>>();
+    for (const e of stageLog) {
+      if (!ORDER.includes(e.stage)) continue;
+      const m = firstDate.get(e.key) ?? new Map<JobStage, string>();
+      if (!m.has(e.stage)) m.set(e.stage, e.date);
+      firstDate.set(e.key, m);
+    }
+    const iso = (d?: string | null) => (d && /^\d{4}-\d{2}-\d{2}/.test(d) ? d.slice(0, 10) : "");
+    const estimate = (st: JobStage, j: JobRecord) => {
+      const deadline = iso(jobDayKey(j));
+      if (st === "Booking") return iso(j.jobDate) || deadline;
+      if (st === "Control") return deadline;
+      return iso(j.clearDate) || deadline;
+    };
+
+    type Ev<T> = { item: T; date: string };
+    const jobEv: Record<string, Ev<JobRecord>[]> = { Booking: [], Control: [], Waiting: [], Completed: [] };
+    for (const j of jobsWithDeadline) {
+      if (j.service === "Transport") continue;
+      const logged = firstDate.get(String(j.id || ""));
+      const cur = classifyJob(j);
+      const reached = cur === "Cancelled" ? -1 : ORDER.indexOf(cur);
+      ORDER.forEach((st, i) => {
+        const date = logged?.get(st) || (i <= reached ? estimate(st, j) : "");
+        if (date) jobEv[st].push({ item: j, date });
+      });
+    }
+    // เที่ยวรถ: Control = วันรับตู้ (ไม่มีใช้วันส่งมอบ), Complete = วันส่งมอบ
+    const tripEv: Record<string, Ev<TransportRecord>[]> = { Booking: [], Control: [], Waiting: [], Completed: [] };
+    for (const t of transport) {
+      const stage = tripStage(t);
+      if (stage === "Cancelled") continue;
+      const ctl = iso(String(t.pickupDate || "")) || iso(tripDay(t));
+      if (ctl) tripEv.Control.push({ item: t, date: ctl });
+      if (stage === "Completed" && iso(tripDay(t))) tripEv.Completed.push({ item: t, date: iso(tripDay(t)) });
+    }
+
+    const pick = <T,>(ev: Ev<T>[], prefix: string) => ev.filter((e) => e.date.startsWith(prefix)).map((e) => e.item);
+    const [year, month] = activeTargetMonth.split("-").map(Number);
+    const daysInMonth = new Date(year || 2026, month || 11, 0).getDate();
+    const monthName = THAI_MONTH_SHORT[(month || 11) - 1] || "";
+
+    return STAGE_CHARTS.map((s) => {
+      const je = jobEv[s.key] || [];
+      const te = tripEv[s.key] || [];
+      return {
+        ...s,
+        months: Array.from({ length: 12 }, (_, idx) => {
+          const mKey = `2026-${String(idx + 1).padStart(2, "0")}`;
+          return {
+            key: mKey,
+            label: THAI_MONTH_SHORT[idx],
+            fullLabel: `${THAI_MONTH_NAMES[idx]} 2026`,
+            ...countByService(pick(je, mKey), pick(te, mKey)),
+          };
+        }),
+        daily: Array.from({ length: daysInMonth }, (_, idx) => {
+          const day = idx + 1;
+          const dKey = `${activeTargetMonth}-${String(day).padStart(2, "0")}`;
+          return {
+            key: dKey,
+            label: String(day),
+            fullLabel: `วันที่ ${day} ${monthName} 2026`,
+            ...countByService(pick(je, dKey), pick(te, dKey)),
+          };
+        }),
+      };
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [jobs, transport, activeTargetMonth]
-  );
+  }, [jobsWithDeadline, transport, activeTargetMonth, stageLog]);
 
   /* ==========================================================================
    * 2. RENDER UI
@@ -434,6 +569,7 @@ export default function OverviewView({
               {monthFilter === "all"
                 ? "รายเดือน ม.ค.–ธ.ค. · คลิกแท่งเพื่อดูรายวันของเดือนนั้น"
                 : `รายวัน 1–31 · ${fmtMonth(monthFilter)}`}
+              {" · นับตามวันที่งานเข้าแต่ละสถานะ (สะสม งานที่เดินต่อยังนับในสถานะเดิม)"}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-slate-600">

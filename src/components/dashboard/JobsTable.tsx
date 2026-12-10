@@ -32,6 +32,8 @@ import {
   isOpen,
   classifyJob,
   parseUpdateStatus,
+  isExportJob,
+  jobDeadline,
 } from "@/lib/dashboard-helpers";
 import { Search, Layers, Plane, Ship, X, ChevronDown, Check } from "lucide-react";
 import ColumnFilter, { countOptions, FilterOptions, FilterText } from "./ColumnFilter";
@@ -257,6 +259,8 @@ export default function JobsTable({
   // การเรียงลำดับ เลือกจากช่อง "เรียงตาม" (หัวคอลัมน์ใช้กรอง)
   const [sortCol, setSortCol] = useState<"jobNo" | "customer" | "etd">("jobNo");
   const [jobSortDir, setJobSortDir] = useState<"asc" | "desc">("desc");
+  // เลือกดูตามวันกำหนด: ETD = งาน Export, ETA = งาน Import
+  const [dateMode, setDateMode] = useState<"all" | "etd" | "eta">("all");
   // หน้าปัจจุบัน
   const [pageNum, setPageNum] = useState(1);
   const pageSize = 25;
@@ -270,7 +274,13 @@ export default function JobsTable({
     selectedCs.length > 0 ||
     statusFilter !== "all" ||
     customsFilter !== "all" ||
+    dateMode !== "all" ||
     overdueOnly;
+
+  // งาน Import (SEA/AIR Import, เลขงาน SI/AI) — ไม่รวมแถว Transport
+  const isImportJob = (j: JobRecord) =>
+    !isExportJob(j) && j.service !== "Transport" &&
+    ((j.service || "").includes("Import") || /^(SH)?(SI|AI)/i.test(j.jobNo || ""));
 
   const clearAllFilters = () => {
     setQ("");
@@ -282,9 +292,20 @@ export default function JobsTable({
     setSelectedCs([]);
     setStatusFilter("all");
     setCustomsFilter("all");
+    setDateMode("all");
     setOverdueOnly(false);
     setPageNum(1);
   };
+
+  const dateModeCounts = useMemo(() => {
+    let etd = 0;
+    let eta = 0;
+    for (const j of jobs) {
+      if (isExportJob(j)) etd++;
+      else if (isImportJob(j)) eta++;
+    }
+    return { etd, eta };
+  }, [jobs]);
 
   /* ==========================================================================
    * 0.9 MONTH OPTIONS WITH COUNTS (MEMOIZED)
@@ -425,6 +446,11 @@ export default function JobsTable({
       list = list.filter((j) => j.service === serviceFilter);
     }
 
+    // 2.2.0 เลือก ETD (Export) / ETA (Import)
+    if (dateMode !== "all") {
+      list = list.filter((j) => (dateMode === "etd" ? isExportJob(j) : isImportJob(j)));
+    }
+
     // 2.2.1 กรองตามผู้นำเข้า / ส่งออก (Importer / Customer — รองรับหลายบริษัท)
     if (selectedCustomers.length > 0) {
       const targetSet = new Set(
@@ -535,8 +561,9 @@ export default function JobsTable({
         return compareJobNo(a, b, -1);
       }
       if (sortCol === "etd") {
-        const ea = String(a.etd || a.jobDate || "").trim();
-        const eb = String(b.etd || b.jobDate || "").trim();
+        // วันกำหนดของงาน: Export = ETD, Import = ETA
+        const ea = String(jobDeadline(a).date || "").slice(0, 10);
+        const eb = String(jobDeadline(b).date || "").slice(0, 10);
         if (ea !== eb) {
           if (!ea) return 1;
           if (!eb) return -1;
@@ -548,7 +575,7 @@ export default function JobsTable({
     });
 
     return list;
-  }, [jobs, selectedMonths, serviceFilter, selectedCustomers, selectedCs, statusFilter, customsFilter, overdueOnly, q, jobNoFilter, sortCol, jobSortDir]);
+  }, [jobs, selectedMonths, serviceFilter, selectedCustomers, selectedCs, statusFilter, customsFilter, overdueOnly, q, jobNoFilter, sortCol, jobSortDir, dateMode]);
 
   // คำนวณจำนวนหน้าทั้งหมด
   const totalPages = Math.max(1, Math.ceil(filteredJobs.length / pageSize));
@@ -959,8 +986,8 @@ export default function JobsTable({
               <option value="jobNo_desc">ใหม่สุดก่อน (Job No)</option>
               <option value="jobNo_asc">เก่าสุดก่อน (Job No)</option>
               <option value="customer_asc">ชื่อลูกค้า (A-Z / ก-ฮ)</option>
-              <option value="etd_asc">ETD ใกล้สุดก่อน</option>
-              <option value="etd_desc">ETD ล่าสุดก่อน</option>
+              <option value="etd_asc">ETD/ETA เก่าสุดก่อน</option>
+              <option value="etd_desc">ETD/ETA ล่าสุดก่อน</option>
             </select>
           </div>
 
@@ -1137,7 +1164,47 @@ export default function JobsTable({
               </th>
               <th className="py-3.5 px-3">B/L No. (MBL / HBL)</th>
               <th className="py-3.5 px-3">Invoice No</th>
-              <th className="py-3.5 px-3">ETD / ETA</th>
+              <th className="py-3.5 px-3">
+                <div className="flex items-center gap-1">
+                  <ColumnFilter
+                    label={dateMode === "etd" ? "ETD (Export)" : dateMode === "eta" ? "ETA (Import)" : "ETD / ETA"}
+                    active={dateMode !== "all"}
+                    onClear={() => {
+                      setDateMode("all");
+                      setPageNum(1);
+                    }}
+                  >
+                    <FilterOptions
+                      single
+                      options={[
+                        { key: "etd", label: "ETD — งาน Export", count: dateModeCounts.etd },
+                        { key: "eta", label: "ETA — งาน Import", count: dateModeCounts.eta },
+                      ]}
+                      selected={[dateMode]}
+                      onToggle={(k) => {
+                        setDateMode(dateMode === k ? "all" : (k as "etd" | "eta"));
+                        setPageNum(1);
+                      }}
+                    />
+                  </ColumnFilter>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextDir = sortCol === "etd" && jobSortDir === "asc" ? "desc" : "asc";
+                      setSortCol("etd");
+                      setJobSortDir(nextDir);
+                      setPageNum(1);
+                    }}
+                    title="เรียงตามวันกำหนด (Export = ETD, Import = ETA)"
+                    aria-label="เรียงตามวันกำหนด ETD/ETA"
+                    className={`w-5 h-5 rounded grid place-items-center text-[11px] cursor-pointer ${
+                      sortCol === "etd" ? "bg-[#073766] text-white" : "text-slate-400 hover:bg-slate-200"
+                    }`}
+                  >
+                    {sortCol === "etd" ? (jobSortDir === "asc" ? "↑" : "↓") : "↕"}
+                  </button>
+                </div>
+              </th>
               <th className="py-3.5 px-3">สายเรือ / ตู้ / เส้นทาง</th>
               <th className="py-3.5 px-3">
                 <ColumnFilter
@@ -1283,12 +1350,20 @@ export default function JobsTable({
 
                     {/* ETD & ETA */}
                     <td className="py-3 px-3 num text-[#102238] whitespace-nowrap">
-                      <div>ETD: {fmtDate(j.etd)}</div>
-                      {j.eta && (
-                        <div className="text-[11px] text-[#5288b6] font-mono">
-                          ETA: {fmtDate(j.eta)}
-                        </div>
-                      )}
+                      {/* วันกำหนดหลักตัวหนา: Export = ETD, Import = ETA */}
+                      {(() => {
+                        const exp = isExportJob(j);
+                        const main = "font-semibold text-[#102238]";
+                        const sub = "text-[11px] text-[#5288b6] font-mono";
+                        return (
+                          <>
+                            <div className={exp ? main : sub}>ETD: {fmtDate(j.etd)}</div>
+                            {(j.eta || !exp) && (
+                              <div className={exp ? sub : main}>ETA: {fmtDate(j.eta)}</div>
+                            )}
+                          </>
+                        );
+                      })()}
                     </td>
 
                     {/* Carrier, Vessel, Container & Route */}
