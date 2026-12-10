@@ -107,6 +107,12 @@ ALTER TABLE public.transport_trips ADD COLUMN IF NOT EXISTS pickup_location TEXT
 ALTER TABLE public.transport_trips ADD COLUMN IF NOT EXISTS pickup_date TEXT;
 ALTER TABLE public.transport_trips ADD COLUMN IF NOT EXISTS delivery_location TEXT;
 ALTER TABLE public.transport_trips ADD COLUMN IF NOT EXISTS return_depot TEXT;
+-- Transport Performance report (2026-12-10)
+ALTER TABLE public.transport_trips ADD COLUMN IF NOT EXISTS join_no TEXT;
+ALTER TABLE public.transport_trips ADD COLUMN IF NOT EXISTS delivery_by TEXT;
+ALTER TABLE public.transport_trips ADD COLUMN IF NOT EXISTS delivery_request_date TEXT;
+ALTER TABLE public.transport_trips ADD COLUMN IF NOT EXISTS delivery_actual_date TEXT;
+ALTER TABLE public.transport_trips ADD COLUMN IF NOT EXISTS invoice_no TEXT;
 
 -- 4. public.snapshots
 CREATE TABLE IF NOT EXISTS public.snapshots (

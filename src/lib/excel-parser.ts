@@ -610,6 +610,56 @@ function parseTransportRows(rawRows: string[][]) {
 
   const todayStr = new Date().toISOString().slice(0, 10);
 
+  // หาคอลัมน์จากชื่อหัวตาราง (รองรับรายงาน Performance ที่มี Size Truck / Delivery By / Inv No.)
+  // ถ้าไม่พบ ใช้ตำแหน่งคอลัมน์ของรูปแบบเดิม (examination_delivery.xls)
+  const headers = rawRows[headerIdx].map((c) => cleanText(c).toUpperCase());
+  const findCol = (...names: string[]) => {
+    for (const n of names) {
+      const i = headers.findIndex((h) => h === n);
+      if (i >= 0) return i;
+    }
+    return -1;
+  };
+  const isPerformance = findCol("PICKUP FROM") >= 0 && findCol("DELIVERY TO") >= 0;
+  const C = isPerformance
+    ? {
+        join: findCol("JOIN NO.", "JOIN NO"),
+        job: findCol("JOB NO.", "JOB NO"),
+        customer: findCol("CUSTOMER"),
+        pickupFrom: findCol("PICKUP FROM"),
+        pickupDate: findCol("PICKUP ACTUALLY DATE", "PICKUP REQUEST DATE"),
+        pickupReqDate: findCol("PICKUP REQUEST DATE"),
+        deliveryTo: findCol("DELIVERY TO"),
+        deliveryReqDate: findCol("DELIVERY REQUEST DATE"),
+        deliveryActDate: findCol("DELIVERY ACTUALLY DATE"),
+        returnTo: findCol("RETURN TO"),
+        deliveryBy: findCol("DELIVERY BY"),
+        plate: findCol("PLATE NO.", "PLATE NO"),
+        driver: findCol("DRIVER"),
+        invoice: findCol("INV NO.", "INV NO", "INVOICE NO."),
+        sizeCols: headers
+          .map((h, i) => (h.startsWith("SIZE TRUCK") ? i : -1))
+          .filter((i) => i >= 0),
+      }
+    : null;
+
+  // รายงาน Performance: ขนาดรถอยู่หลายคอลัมน์ (จำนวนคันต่อขนาด) → รวมเป็นข้อความ เช่น "1 x 6 WHEELS"
+  const truckFromSizeCols = (row: string[]) => {
+    if (!C) return "";
+    const parts: string[] = [];
+    for (const i of C.sizeCols) {
+      const n = Number(cleanText(row[i]).replace(/,/g, ""));
+      if (n > 0) parts.push(`${n} x ${headers[i].replace("SIZE TRUCK", "").trim()}`);
+    }
+    return parts.join(", ");
+  };
+  const cleanInvoice = (s: string) =>
+    s
+      .split(/<br\s*\/?>|,/i)
+      .map((x) => x.trim())
+      .filter((x) => x && x !== "-")
+      .join(", ");
+
   for (let rIdx = headerIdx + 1; rIdx < rawRows.length; rIdx++) {
     const row = rawRows[rIdx];
     if (!row || !row.some((c) => cleanText(c))) continue;
@@ -617,8 +667,8 @@ function parseTransportRows(rawRows: string[][]) {
     if (lineStr.includes("TOTAL :") || lineStr.includes("TOTAL:")) continue;
 
     const val = (i: number) => (i >= 0 && i < row.length ? cleanText(row[i]) : "");
-    const col2 = stripModeSuffix(val(2));
-    const col3 = stripModeSuffix(val(3));
+    const col2 = stripModeSuffix(val(C ? C.join : 2));
+    const col3 = stripModeSuffix(val(C ? C.job : 3));
 
     const tsNo = col3.startsWith("TS")
       ? col3
@@ -628,6 +678,51 @@ function parseTransportRows(rawRows: string[][]) {
     if (!tsNo || tsNo.length < 4) continue;
 
     const linkedJob = !col2.startsWith("TS") && col2.length >= 4 ? col2 : "";
+
+    if (C) {
+      const truck = truckFromSizeCols(row);
+      const transporter = val(C.deliveryBy);
+      const driver = val(C.driver);
+      const reqDate = excelDateToIso(val(C.deliveryReqDate));
+      const actDate = excelDateToIso(val(C.deliveryActDate));
+      const invoiceNo = cleanInvoice(val(C.invoice));
+      const dDate = reqDate || actDate;
+      const status = /\b(INV|IV)/i.test(invoiceNo)
+        ? "Complete"
+        : dDate && todayStr >= dDate
+        ? "Control"
+        : "Booking";
+      trips.push({
+        tripNo: tsNo,
+        transportNo: tsNo,
+        jobNo: linkedJob || "",
+        joinNo: col2,
+        customer: val(C.customer),
+        driver: driver || transporter || truck,
+        driverName: driver,
+        transporter,
+        deliveryBy: transporter,
+        truckType: truck,
+        container: truck,
+        plateNo: val(C.plate),
+        pickupLocation: val(C.pickupFrom),
+        pickupDate: excelDateToIso(val(C.pickupDate)) || excelDateToIso(val(C.pickupReqDate)),
+        deliveryLocation: val(C.deliveryTo),
+        deliver: dDate,
+        deliverDate: dDate,
+        deliveryRequestDate: reqDate,
+        deliveryActualDate: actDate,
+        returnDepot: val(C.returnTo),
+        invoiceNo,
+        status,
+        pod: "",
+        bookingDate: dmyToIso(val(1)),
+        reportFrom,
+        reportTo,
+      });
+      continue;
+    }
+
     const cust = val(4);
     const vol = val(6);
     const pFrom = val(9);

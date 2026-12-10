@@ -760,6 +760,7 @@ export default function DashboardClient({
                   <table className="w-full text-left border-collapse min-w-[1160px]">
                     <thead>
                       <tr className="bg-[#f4f2ee] border-b border-slate-200 text-[12px] font-bold text-slate-700 whitespace-nowrap">
+                        <th className="py-3.5 pl-4 pr-1 w-10 text-right text-slate-400">#</th>
                         <th className="py-3.5 px-4">
                           <ColumnFilter
                             label="Adv. No"
@@ -882,14 +883,14 @@ export default function DashboardClient({
                     <tbody className="divide-y divide-[#dce2e8] text-[13px] tabular-nums">
                       {pagedAdv.length === 0 && (
                         <tr>
-                          <td colSpan={8} className="py-12 px-4 text-center text-[#526275]">
+                          <td colSpan={9} className="py-12 px-4 text-center text-[#526275]">
                             {!advQ.trim() && !advColumnFiltered && advSummary.uncleared === 0 && (advState === "uncleared" || advState === "overdue")
                               ? "ยังไม่มีรายการที่ยังไม่เคลียร์ในระบบ — อัปโหลด Advance Report ที่ออกแบบรวมทุกสถานะ เพื่อให้รายการเหล่านี้ขึ้น"
                               : "ไม่พบรายการที่ตรงกับเงื่อนไข"}
                           </td>
                         </tr>
                       )}
-                      {pagedAdv.map((r) => {
+                      {pagedAdv.map((r, i) => {
                         return (
                           <tr
                             key={r.advNo}
@@ -911,6 +912,7 @@ export default function DashboardClient({
                             }}
                             className="hover:bg-slate-50 cursor-pointer focus-visible:outline-none focus-visible:bg-slate-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#073766]"
                           >
+                            <td className="py-3 pl-4 pr-1 w-10 text-right text-[12px] text-slate-400 tabular-nums select-none">{(safeAdvPage - 1) * advPageSize + i + 1}</td>
                             <td className="py-3 px-4 font-mono font-bold text-[#073766] whitespace-nowrap">
                               <div>{r.advNo}</div>
                               <div className="text-[10.5px] font-normal text-slate-400">

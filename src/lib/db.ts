@@ -213,8 +213,9 @@ export async function fetchTransportFromPostgres(): Promise<TransportRecord[] | 
   const p = getDbPool();
   if (!p) return null;
   try {
+    await ensureTransportColumns(p);
     const res = await p.query(`
-      SELECT 
+      SELECT
         trip_no AS "tripNo",
         trip_no AS "transportNo",
         job_no AS "jobNo",
@@ -232,7 +233,12 @@ export async function fetchTransportFromPostgres(): Promise<TransportRecord[] | 
         deliver_date AS "deliver",
         return_depot AS "returnDepot",
         status,
-        pod
+        pod,
+        NULLIF(join_no, '') AS "joinNo",
+        NULLIF(delivery_by, '') AS "deliveryBy",
+        NULLIF(delivery_request_date, '') AS "deliveryRequestDate",
+        NULLIF(delivery_actual_date, '') AS "deliveryActualDate",
+        NULLIF(invoice_no, '') AS "invoiceNo"
       FROM public.transport_trips
       ORDER BY trip_no ASC;
     `);
@@ -586,8 +592,33 @@ export async function upsertJobsToPostgres(
 
 const TRANSPORT_COLS = [
   "trip_no", "job_no", "customer", "driver", "truck_type", "deliver_date", "status", "pod",
-  "driver_name", "transporter", "plate_no", "pickup_location", "pickup_date", "delivery_location", "return_depot"
+  "driver_name", "transporter", "plate_no", "pickup_location", "pickup_date", "delivery_location", "return_depot",
+  "join_no", "delivery_by", "delivery_request_date", "delivery_actual_date", "invoice_no"
 ];
+
+/** คอลัมน์ที่เพิ่มสำหรับรายงาน Transport Performance (sql/migrations/2026-12-10_transport_invoice_fields.sql) — เพิ่มอย่างเดียว รันซ้ำได้ */
+const transportSchemaReady = new WeakMap<Pool, Promise<void>>();
+function ensureTransportColumns(poolInstance: Pool): Promise<void> {
+  let ready = transportSchemaReady.get(poolInstance);
+  if (!ready) {
+    ready = poolInstance
+      .query(`
+        ALTER TABLE public.transport_trips
+          ADD COLUMN IF NOT EXISTS join_no TEXT,
+          ADD COLUMN IF NOT EXISTS delivery_by TEXT,
+          ADD COLUMN IF NOT EXISTS delivery_request_date TEXT,
+          ADD COLUMN IF NOT EXISTS delivery_actual_date TEXT,
+          ADD COLUMN IF NOT EXISTS invoice_no TEXT;
+      `)
+      .then(() => undefined)
+      .catch((err) => {
+        transportSchemaReady.delete(poolInstance);
+        throw err;
+      });
+    transportSchemaReady.set(poolInstance, ready);
+  }
+  return ready;
+}
 
 async function executeTransportUpsertOnPool(poolInstance: Pool, trips: any[], chunkSize = 100): Promise<number> {
   // Deduplicate by primary key `trip_no` to prevent PostgreSQL "ON CONFLICT DO UPDATE command cannot affect row a second time"
@@ -598,6 +629,7 @@ async function executeTransportUpsertOnPool(poolInstance: Pool, trips: any[], ch
   }
   const uniqueTrips = Array.from(dedupedTripsMap.values());
 
+  await ensureTransportColumns(poolInstance);
   const client: PoolClient = await poolInstance.connect();
   let totalProcessed = 0;
 
@@ -630,7 +662,12 @@ async function executeTransportUpsertOnPool(poolInstance: Pool, trips: any[], ch
           t.pickupLocation || "",
           t.pickupDate || null,
           t.deliveryLocation || "",
-          t.returnDepot || ""
+          t.returnDepot || "",
+          t.joinNo || "",
+          t.deliveryBy || "",
+          t.deliveryRequestDate || null,
+          t.deliveryActualDate || null,
+          t.invoiceNo || ""
         ];
 
         for (const v of rowVals) {

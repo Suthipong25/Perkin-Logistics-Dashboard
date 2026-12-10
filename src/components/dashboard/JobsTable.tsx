@@ -1086,6 +1086,7 @@ export default function JobsTable({
         <table className="w-full text-left border-collapse min-w-[980px]">
           <thead>
             <tr className="bg-[#f4f2ee] border-b border-slate-200 text-[12px] font-bold text-slate-700 whitespace-nowrap">
+              <th className="py-3.5 pl-4 pr-1 w-10 text-right text-slate-400">#</th>
               <th className="py-3.5 px-4">
                 <ColumnFilter
                   label="Job No"
@@ -1229,14 +1230,14 @@ export default function JobsTable({
           <tbody className="divide-y divide-slate-100 text-[13px] tabular-nums">
             {filteredJobs.length === 0 && (
               <tr>
-                <td colSpan={10} className="py-12 px-4 text-center text-slate-500">
+                <td colSpan={11} className="py-12 px-4 text-center text-slate-500">
                   ไม่พบงานที่ตรงกับตัวกรอง
                 </td>
               </tr>
             )}
             {filteredJobs
               .slice((pageNum - 1) * pageSize, pageNum * pageSize)
-              .map((j) => {
+              .map((j, i) => {
                 const sm = serviceMeta(j.service);
                 const st = statusMeta(j);
                 const mainTrader = getJobTraderName(j) || "—";
@@ -1265,6 +1266,7 @@ export default function JobsTable({
                         : "hover:bg-slate-50/90"
                     }`}
                   >
+                    <td className="py-3 pl-4 pr-1 w-10 text-right text-[12px] text-slate-400 tabular-nums select-none">{(pageNum - 1) * pageSize + i + 1}</td>
                     {/* Job No & Join No */}
                     <td className="py-3 px-4 font-mono font-bold text-[#073766] whitespace-nowrap">
                       <div>{j.jobNo}</div>

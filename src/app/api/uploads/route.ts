@@ -298,6 +298,19 @@ async function postHandler(req: NextRequest) {
               transDiffs.push(`ทะเบียน: ${exPlate || "-"} ➔ ${incPlate}`);
             }
 
+            // ฟิลด์จากรายงาน Performance: ข้อมูลใหม่ที่ไม่ว่างและต่างจากเดิม ให้นับเป็นการอัปเดต
+            const perfFields: [string, string][] = [
+              ["joinNo", "Join No"],
+              ["deliveryBy", "Delivery By"],
+              ["deliveryActualDate", "ส่งจริง"],
+              ["invoiceNo", "Inv No"],
+            ];
+            for (const [f, label] of perfFields) {
+              const inc = String(t[f] || "").trim();
+              const ex = String(existingTrip?.[f] || "").trim();
+              if (exists && inc && inc !== ex) transDiffs.push(`${label}: ${ex || "-"} ➔ ${inc}`);
+            }
+
             const isDateChanged = exists && transDiffs.length > 0;
             const isActionable = !exists || isDateChanged;
             if (isActionable) actionableTrips++;

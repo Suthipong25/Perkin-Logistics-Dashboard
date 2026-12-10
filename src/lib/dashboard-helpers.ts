@@ -430,11 +430,46 @@ export function tripMonth(t: TransportRecord): string | null {
 /** วันที่ปฏิบัติงานของเที่ยวรถ (วันส่งมอบ ถ้าไม่มีใช้วันรับตู้) */
 export const tripDay = (t: TransportRecord) => String(t.deliverDate || t.deliver || t.pickupDate || "");
 
-/** สถานะเที่ยวรถเทียบกับสถานะงาน: ส่งมอบแล้ว = Complete, ยกเลิก = Cancelled, อื่น ๆ = Control */
-export function tripStage(t: TransportRecord): "Control" | "Completed" | "Cancelled" {
+export type TransportStatus = "Booking" | "Control" | "Complete" | "Cancelled";
+
+/** วันที่วันนี้ตามเวลาเครื่อง (YYYY-MM-DD) */
+function localTodayIso(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** วันส่งที่ใช้ตัดสถานะ: Delivery Request Date → Delivery Actually Date → วันส่งเดิม */
+export function transportDeliveryDate(t: TransportRecord): string {
+  const d = t.deliveryRequestDate || t.deliveryActualDate || t.deliverDate || t.deliver || "";
+  return /^\d{4}-\d{2}-\d{2}/.test(String(d)) ? String(d).slice(0, 10) : "";
+}
+
+/** มีเลขใบแจ้งหนี้ (INV / IV) แล้วหรือยัง */
+export function hasTransportInvoice(t: TransportRecord): boolean {
+  return /\b(INV|IV)/i.test(String(t.invoiceNo || ""));
+}
+
+/**
+ * สถานะงานขนส่ง:
+ *  - Complete  = ออกใบแจ้งหนี้แล้ว (มี INV / IV)
+ *  - Booking   = ยังไม่ถึงวันส่ง (หรือยังไม่มีวันส่ง)
+ *  - Control   = ถึงวันส่งแล้ว แต่ยังไม่ออกใบแจ้งหนี้
+ *  - Cancelled = ยกเลิก (บันทึกไว้ในสถานะเดิม)
+ */
+export function transportStatus(t: TransportRecord, today: string = localTodayIso()): TransportStatus {
   const s = String(t.status || "");
-  if (s.includes("ส่งมอบ") || /deliver|complete/i.test(s)) return "Completed";
   if (s.includes("ยกเลิก") || /cancel/i.test(s)) return "Cancelled";
+  if (hasTransportInvoice(t)) return "Complete";
+  const d = transportDeliveryDate(t);
+  if (!d || today < d) return "Booking";
+  return "Control";
+}
+
+/** สถานะเที่ยวรถเทียบกับสถานะงาน (Overview): Complete = Completed, Booking/Control = Control */
+export function tripStage(t: TransportRecord): "Control" | "Completed" | "Cancelled" {
+  const s = transportStatus(t);
+  if (s === "Complete") return "Completed";
+  if (s === "Cancelled") return "Cancelled";
   return "Control";
 }
 

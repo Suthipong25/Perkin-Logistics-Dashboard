@@ -19,7 +19,14 @@ import React, { useState, useMemo, useRef, useEffect } from "react";
 import { Search, ChevronDown, Check, X } from "lucide-react";
 import ColumnFilter, { FilterDateRange, FilterOptions, FilterText } from "./ColumnFilter";
 import { TransportRecord } from "@/types/dashboard";
-import { fmtNum, classifyContainer, MONTH_FILTER_OPTIONS, tripStage } from "@/lib/dashboard-helpers";
+import {
+  fmtNum,
+  classifyContainer,
+  MONTH_FILTER_OPTIONS,
+  transportStatus,
+  transportDeliveryDate,
+  TransportStatus,
+} from "@/lib/dashboard-helpers";
 
 /**
  * แยกองค์ประกอบรหัสเที่ยวรถ เช่น "TS26110012" -> { year: 26, month: 11, seq: 12 }
@@ -51,11 +58,21 @@ function getTripMonth(r: TransportRecord): string | null {
   return null;
 }
 
-const TRIP_STATUS = [
-  { key: "Control", label: "กำลังวิ่ง" },
-  { key: "Completed", label: "ส่งมอบแล้ว" },
+const TRIP_STATUS: { key: TransportStatus; label: string }[] = [
+  { key: "Booking", label: "Booking · ก่อนวันส่ง" },
+  { key: "Control", label: "Control · ถึงวันส่ง" },
+  { key: "Complete", label: "Complete · ออก INV แล้ว" },
   { key: "Cancelled", label: "ยกเลิก" },
 ];
+
+const STATUS_STYLE: Record<TransportStatus, { badge: string; dot: string }> = {
+  Booking: { badge: "bg-amber-50 text-amber-800 border-amber-200/80", dot: "bg-amber-500" },
+  Control: { badge: "bg-blue-50 text-blue-700 border-blue-200/80", dot: "bg-blue-600" },
+  Complete: { badge: "bg-emerald-50 text-emerald-800 border-emerald-200/80", dot: "bg-emerald-600" },
+  Cancelled: { badge: "bg-rose-50 text-rose-700 border-rose-200/80", dot: "bg-rose-600" },
+};
+
+const dash = <span className="text-slate-300 font-mono">—</span>;
 
 /* ============================================================================
  * PROPS INTERFACE
@@ -171,7 +188,7 @@ export default function TransportTable({
       // ตัวกรองหัวคอลัมน์: รหัสเที่ยวรถ และช่วงวันที่ส่งมอบ
       if (tsKey && !String(r.transportNo || r.tripNo || "").toUpperCase().includes(tsKey)) return false;
       if (deliver.from || deliver.to) {
-        const d = String(r.deliver || r.deliverDate || "").slice(0, 10);
+        const d = String(r.deliveryActualDate || "").slice(0, 10);
         if (!d || (deliver.from && d < deliver.from) || (deliver.to && d > deliver.to)) return false;
       }
 
@@ -190,6 +207,9 @@ export default function TransportTable({
           r.transportNo,
           r.tripNo,
           r.jobNo,
+          r.joinNo,
+          r.invoiceNo,
+          r.deliveryBy,
           r.customer,
           r.container,
           r.truckType,
@@ -216,13 +236,13 @@ export default function TransportTable({
   }, [transport, selectedMonths, transBucket, transQ, tsFilter, deliver]);
 
   const statusOptions = useMemo(
-    () => TRIP_STATUS.map((s) => ({ ...s, count: beforeStatus.filter((r) => tripStage(r) === s.key).length })),
+    () => TRIP_STATUS.map((s) => ({ ...s, count: beforeStatus.filter((r) => transportStatus(r) === s.key).length })),
     [beforeStatus]
   );
 
   const filteredTransport = useMemo(() => {
     const list =
-      statusFilter.length > 0 ? beforeStatus.filter((r) => statusFilter.includes(tripStage(r))) : [...beforeStatus];
+      statusFilter.length > 0 ? beforeStatus.filter((r) => statusFilter.includes(transportStatus(r))) : [...beforeStatus];
 
     const dir = sortDir === "asc" ? 1 : -1;
     const compareTripNo = (a: TransportRecord, b: TransportRecord, d: number) => {
@@ -236,8 +256,8 @@ export default function TransportTable({
 
     list.sort((a, b) => {
       if (sortCol === "deliverDate") {
-        const da = String(a.deliver || a.deliverDate || "").trim();
-        const db = String(b.deliver || b.deliverDate || "").trim();
+        const da = String(a.deliveryActualDate || transportDeliveryDate(a)).trim();
+        const db = String(b.deliveryActualDate || transportDeliveryDate(b)).trim();
         if (da !== db) {
           if (!da) return 1;
           if (!db) return -1;
@@ -307,13 +327,13 @@ export default function TransportTable({
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="search"
-              aria-label="ค้นหาตาม TS No, Job No หรือชื่อลูกค้า"
+              aria-label="ค้นหาตาม Job No, Join No, Inv No หรือชื่อลูกค้า"
               value={transQ}
               onChange={(e) => {
                 setTransQ(e.target.value);
                 setTransPage(1);
               }}
-              placeholder="ค้นหา TS NO, Job No, ลูกค้า..."
+              placeholder="ค้นหา Job No, Join No, Inv No, ลูกค้า..."
               className="w-full h-9 pl-8 pr-3 rounded-lg border border-slate-200 bg-white text-xs text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#073766] focus:ring-2 focus:ring-[#073766]/10 transition-[border-color,box-shadow] duration-150"
             />
           </div>
@@ -479,8 +499,8 @@ export default function TransportTable({
               }}
               className="h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-[#073766] outline-none focus:border-[#f56a22] focus:ring-1 focus:ring-[#f56a22] cursor-pointer"
             >
-              <option value="tsNo_desc">ใหม่สุดก่อน (TS NO)</option>
-              <option value="tsNo_asc">เก่าสุดก่อน (TS NO)</option>
+              <option value="tsNo_desc">ใหม่สุดก่อน (Job No)</option>
+              <option value="tsNo_asc">เก่าสุดก่อน (Job No)</option>
               <option value="customer_asc">ชื่อลูกค้า (A-Z / ก-ฮ)</option>
               <option value="deliverDate_desc">วันที่ส่งมอบล่าสุดก่อน</option>
               <option value="deliverDate_asc">วันที่ส่งมอบเก่าสุดก่อน</option>
@@ -497,12 +517,13 @@ export default function TransportTable({
        * TABLE: รายการเที่ยวรถในตารางเดินรถ
        * -------------------------------------------------------------------- */}
       <div className="table-scroll">
-        <table className="w-full text-left border-collapse min-w-[1080px]">
+        <table className="w-full text-left border-collapse min-w-[1280px]">
           <thead>
             <tr className="bg-[#f4f2ee] border-b border-slate-200 text-[12px] font-bold text-slate-700 whitespace-nowrap">
+              <th className="py-3.5 pl-4 pr-1 w-10 text-right text-slate-400">#</th>
               <th className="py-3.5 px-4">
                 <ColumnFilter
-                  label="รหัสเที่ยวรถ (TS NO)"
+                  label="Job No."
                   active={Boolean(tsFilter.trim())}
                   onClear={() => {
                     setTsFilter("");
@@ -515,36 +536,18 @@ export default function TransportTable({
                       setTsFilter(v);
                       setTransPage(1);
                     }}
-                    placeholder="รหัสเที่ยวรถ เช่น TS2611"
+                    placeholder="เลข Job เช่น TS2611"
                   />
                 </ColumnFilter>
               </th>
-              <th className="py-3.5 px-3">Job No ที่ผูก</th>
-              <th className="py-3.5 px-4">ลูกค้า & เส้นทาง (Customer & Route)</th>
-              <th className="py-3.5 px-3">ประเภทตู้ / รถ</th>
-              <th className="py-3.5 px-3">ผู้ให้บริการ / คนขับ / ทะเบียน</th>
+              <th className="py-3.5 px-3">Join No.</th>
+              <th className="py-3.5 px-3">Customer</th>
+              <th className="py-3.5 px-3">From</th>
+              <th className="py-3.5 px-3">To</th>
+              <th className="py-3.5 px-3">Delivery By</th>
               <th className="py-3.5 px-3">
                 <ColumnFilter
-                  label="สถานะ"
-                  active={statusFilter.length > 0}
-                  onClear={() => {
-                    setStatusFilter([]);
-                    setTransPage(1);
-                  }}
-                >
-                  <FilterOptions
-                    options={statusOptions}
-                    selected={statusFilter}
-                    onToggle={(k) => {
-                      setStatusFilter((p) => (p.includes(k) ? p.filter((x) => x !== k) : [...p, k]));
-                      setTransPage(1);
-                    }}
-                  />
-                </ColumnFilter>
-              </th>
-              <th className="py-3.5 px-3">
-                <ColumnFilter
-                  label="วันที่ส่งมอบ (Delivery)"
+                  label="Delivery Actually Date"
                   active={Boolean(deliver.from || deliver.to)}
                   onClear={() => {
                     setDeliver({ from: "", to: "" });
@@ -561,157 +564,143 @@ export default function TransportTable({
                   />
                 </ColumnFilter>
               </th>
-              <th className="py-3.5 px-4">POD / สถานะเอกสาร</th>
+              <th className="py-3.5 px-3">Inv No.</th>
+              <th className="py-3.5 px-3">
+                <ColumnFilter
+                  label="Status"
+                  active={statusFilter.length > 0}
+                  onClear={() => {
+                    setStatusFilter([]);
+                    setTransPage(1);
+                  }}
+                >
+                  <FilterOptions
+                    options={statusOptions}
+                    selected={statusFilter}
+                    onToggle={(k) => {
+                      setStatusFilter((p) => (p.includes(k) ? p.filter((x) => x !== k) : [...p, k]));
+                      setTransPage(1);
+                    }}
+                  />
+                </ColumnFilter>
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 text-[13px] tabular-nums">
             {filteredTransport.length === 0 && (
               <tr>
-                <td colSpan={8} className="py-12 px-4 text-center text-slate-500">
+                <td colSpan={10} className="py-12 px-4 text-center text-slate-500">
                   ไม่พบเที่ยวรถที่ตรงกับตัวกรอง
                 </td>
               </tr>
             )}
-            {pagedTransport.map((r, idx) => (
-              <tr
-                key={`${r.transportNo || r.tripNo}-${idx}`}
-                className="hover:bg-slate-50/70 transition-colors"
-              >
-                {/* รหัสเที่ยวรถ */}
-                <td className="py-3 px-4 font-mono font-bold text-[#073766] whitespace-nowrap">
-                  {r.transportNo || r.tripNo || "—"}
-                </td>
+            {pagedTransport.map((r, idx) => {
+              const st = transportStatus(r);
+              const style = STATUS_STYLE[st];
+              const joinNo = r.joinNo || r.jobNo || "";
+              const planDate = transportDeliveryDate(r);
+              const deliveryBy = r.deliveryBy || r.transporter || "";
+              return (
+                <tr
+                  key={`${r.transportNo || r.tripNo}-${idx}`}
+                  className="hover:bg-slate-50/70 transition-colors"
+                >
+                  <td className="py-3 pl-4 pr-1 w-10 text-right text-[12px] text-slate-400 tabular-nums select-none">{(transPageSize === -1 ? 0 : (transPage - 1) * transPageSize) + idx + 1}</td>
+                  {/* Job No. (TS) */}
+                  <td className="py-3 px-4 font-mono font-bold text-[#073766] whitespace-nowrap">
+                    {r.transportNo || r.tripNo || "—"}
+                  </td>
 
-                {/* Job No หลัก */}
-                <td className="py-3 px-3 font-mono text-xs whitespace-nowrap">
-                  {r.jobNo ? (
-                    <button
-                      type="button"
-                      onClick={() => onSelectJobNo(r.jobNo!)}
-                      aria-label={`เปิดดูรายละเอียดงาน ${r.jobNo}`}
-                      className="px-2.5 py-0.5 rounded-md border border-[#fed7aa] bg-[#fff7ed] hover:bg-[#ea580c] hover:border-[#ea580c] hover:text-white text-[#c2410c] font-mono text-xs font-semibold transition-[background-color,border-color,color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ea580c] cursor-pointer"
-                    >
-                      {r.jobNo}
-                    </button>
-                  ) : (
-                    <span className="inline-flex items-center text-slate-400 font-mono text-[11px] bg-slate-50 border border-slate-200/60 px-2 py-0.5 rounded-md">
-                      — เที่ยวรถอิสระ
-                    </span>
-                  )}
-                </td>
+                  {/* Join No. — เปิด Job หลักได้ถ้าผูกกับงานในระบบ */}
+                  <td className="py-3 px-3 font-mono text-xs whitespace-nowrap">
+                    {r.jobNo ? (
+                      <button
+                        type="button"
+                        onClick={() => onSelectJobNo(r.jobNo!)}
+                        aria-label={`เปิดดูรายละเอียดงาน ${r.jobNo}`}
+                        className="px-2.5 py-0.5 rounded-md border border-[#fed7aa] bg-[#fff7ed] hover:bg-[#ea580c] hover:border-[#ea580c] hover:text-white text-[#c2410c] font-mono text-xs font-semibold transition-[background-color,border-color,color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ea580c] cursor-pointer"
+                      >
+                        {joinNo}
+                      </button>
+                    ) : joinNo ? (
+                      <span className="text-slate-600">{joinNo}</span>
+                    ) : (
+                      dash
+                    )}
+                  </td>
 
-                {/* ลูกค้า & เส้นทาง */}
-                <td className="py-2.5 px-4 max-w-[280px]">
-                  <div className="text-slate-900 font-semibold truncate">
-                    {r.customer || "—"}
-                  </div>
-                  {(r.pickupLocation || r.deliveryLocation) && (
-                    <div
-                      className="text-[11px] text-slate-500 truncate flex items-center gap-1.5 font-mono mt-0.5"
-                      title={`${r.pickupLocation || ''} → ${r.deliveryLocation || ''}${r.returnDepot ? ` (คืนตู้: ${r.returnDepot})` : ''}`}
-                    >
-                      <span className="truncate max-w-[110px] text-slate-700">{r.pickupLocation || 'ต้นทาง'}</span>
-                      <span className="text-[#f56a22] font-sans font-bold">→</span>
-                      <span className="text-[#073766] font-semibold truncate max-w-[130px]">{r.deliveryLocation || 'ปลายทาง'}</span>
-                      {r.returnDepot && (
-                        <span className="text-[10px] text-slate-400 font-sans ml-0.5">· คืนตู้ {r.returnDepot}</span>
-                      )}
+                  {/* Customer */}
+                  <td className="py-3 px-3 max-w-[240px]">
+                    <div className="text-slate-900 font-semibold truncate" title={r.customer || ""}>
+                      {r.customer || "—"}
                     </div>
-                  )}
-                </td>
+                  </td>
 
-                {/* ขนาดตู้ / รถ */}
-                <td className="py-3 px-3 whitespace-nowrap">
-                  {r.container || r.truckType ? (
-                    <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11.5px] font-mono font-medium bg-slate-100 text-slate-800 border border-slate-200/70">
-                      {r.container || r.truckType}
-                    </span>
-                  ) : (
-                    <span className="text-slate-300 font-mono">—</span>
-                  )}
-                </td>
-
-                {/* ผู้ให้บริการ / คนขับ / ทะเบียน */}
-                <td className="py-2.5 px-3 max-w-[220px]">
-                  {r.transporter || r.driverName || r.driver || r.plateNo ? (
-                    <div className="flex flex-col gap-0.5">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        {r.transporter && (
-                          <span className="px-1.5 py-0.2 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10.5px] font-semibold">
-                            {r.transporter}
-                          </span>
-                        )}
-                        {(r.driverName || r.driver) && (
-                          <span className="text-xs font-medium text-slate-800 truncate">
-                            {r.driverName || r.driver}
-                          </span>
-                        )}
-                      </div>
-                      {r.plateNo && (
-                        <span className="text-[11px] font-mono text-slate-500 truncate" title={r.plateNo}>
-                          ทะเบียน: {r.plateNo}
-                        </span>
-                      )}
+                  {/* From */}
+                  <td className="py-3 px-3 max-w-[180px] text-xs text-slate-700">
+                    <div className="truncate" title={r.pickupLocation || ""}>
+                      {r.pickupLocation || dash}
                     </div>
-                  ) : (
-                    <span className="text-slate-300 font-mono text-xs">—</span>
-                  )}
-                </td>
+                  </td>
 
-                {/* สถานะ */}
-                <td className="py-3 px-3 whitespace-nowrap">
-                  <span
-                    className={`inline-flex items-center gap-1.5 text-[11.5px] font-semibold px-2.5 py-0.5 rounded-full border ${
-                      (r.status || "").toLowerCase().includes("complete") ||
-                      (r.status || "").toLowerCase().includes("เสร็จ") ||
-                      (r.status || "").toLowerCase().includes("ส่งมอบ")
-                        ? "bg-emerald-50 text-emerald-800 border-emerald-200/80"
-                        : (r.status || "").toLowerCase().includes("ยกเลิก")
-                        ? "bg-rose-50 text-rose-700 border-rose-200/80"
-                        : "bg-blue-50 text-blue-700 border-blue-200/80"
-                    }`}
-                  >
+                  {/* To */}
+                  <td className="py-3 px-3 max-w-[200px] text-xs text-[#073766] font-medium">
+                    <div className="truncate" title={r.deliveryLocation || ""}>
+                      {r.deliveryLocation || dash}
+                    </div>
+                  </td>
+
+                  {/* Delivery By */}
+                  <td className="py-3 px-3 max-w-[160px] text-xs">
+                    {deliveryBy ? (
+                      <span
+                        className="inline-block max-w-full truncate px-1.5 py-0.5 rounded bg-slate-50 text-slate-700 border border-slate-200 font-semibold"
+                        title={deliveryBy}
+                      >
+                        {deliveryBy}
+                      </span>
+                    ) : (
+                      dash
+                    )}
+                  </td>
+
+                  {/* Delivery Actually Date */}
+                  <td className="py-3 px-3 font-mono text-xs text-slate-700 whitespace-nowrap">
+                    {r.deliveryActualDate || dash}
+                  </td>
+
+                  {/* Inv No. */}
+                  <td className="py-3 px-3 font-mono text-xs whitespace-nowrap max-w-[180px]">
+                    {r.invoiceNo ? (
+                      <span className="block truncate text-emerald-800 font-semibold" title={r.invoiceNo}>
+                        {r.invoiceNo}
+                      </span>
+                    ) : (
+                      dash
+                    )}
+                  </td>
+
+                  {/* Status: Booking / Control / Complete */}
+                  <td className="py-3 px-3 whitespace-nowrap">
                     <span
-                      className={`w-1.5 h-1.5 rounded-full ${
-                        (r.status || "").toLowerCase().includes("complete") ||
-                        (r.status || "").toLowerCase().includes("เสร็จ") ||
-                        (r.status || "").toLowerCase().includes("ส่งมอบ")
-                          ? "bg-emerald-600"
-                          : (r.status || "").toLowerCase().includes("ยกเลิก")
-                          ? "bg-rose-600"
-                          : "bg-blue-600"
-                      }`}
-                    />
-                    <span>{r.status || "กำลังดำเนินงาน"}</span>
-                  </span>
-                </td>
-
-                {/* วันที่ส่งมอบ */}
-                <td className="py-3 px-3 font-mono text-xs text-slate-700 whitespace-nowrap">
-                  {r.deliver || r.deliverDate || <span className="text-slate-300 font-mono">—</span>}
-                </td>
-
-                {/* POD / สถานะเอกสาร */}
-                <td className="py-3 px-4 text-xs max-w-[240px]">
-                  {r.pod ? (
-                    <span
-                      className={`inline-block px-2 py-0.5 rounded border text-[11px] font-medium truncate max-w-full ${
-                        r.pod.includes("ยกเลิก")
-                          ? "bg-rose-50 text-rose-700 border-rose-200"
-                          : r.pod.includes("ส่ง") || r.pod.includes("แล้ว") || r.pod.includes("POD")
-                          ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                          : "bg-slate-50 text-slate-600 border-slate-200"
-                      }`}
-                      title={r.pod}
+                      className={`inline-flex items-center gap-1.5 text-[11.5px] font-semibold px-2.5 py-0.5 rounded-full border ${style.badge}`}
+                      title={
+                        st === "Complete"
+                          ? `ออกใบแจ้งหนี้แล้ว: ${r.invoiceNo}`
+                          : st === "Cancelled"
+                          ? "ยกเลิก"
+                          : planDate
+                          ? `วันส่ง (Delivery Request Date): ${planDate}`
+                          : "ยังไม่มีวันส่ง"
+                      }
                     >
-                      {r.pod}
+                      <span className={`w-1.5 h-1.5 rounded-full ${style.dot}`} />
+                      <span>{st}</span>
                     </span>
-                  ) : (
-                    <span className="text-slate-300 font-mono text-xs">—</span>
-                  )}
-                </td>
-              </tr>
-            ))}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
