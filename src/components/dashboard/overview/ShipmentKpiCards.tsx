@@ -23,10 +23,12 @@ interface ShipmentKpiCardsProps {
   /** เดือนที่เลือกในตาราง (ว่าง = ทุกเดือน) */
   months: string[];
   onShowOverdue: () => void;
+  /** การ์ดใบที่ 5 ต่อท้ายแถว */
+  extra?: React.ReactNode;
 }
 
 /** การ์ด KPI 4 ใบแบบหน้าภาพรวม แต่นับเฉพาะ Shipment (SEA/AIR ไม่รวม Transport และ Freight) */
-export function ShipmentKpiCards({ jobs, months, onShowOverdue }: ShipmentKpiCardsProps) {
+export function ShipmentKpiCards({ jobs, months, onShowOverdue, extra }: ShipmentKpiCardsProps) {
   const stats = useMemo(() => {
     const shipments = jobs.filter(
       (j) => j.service !== "Transport" && !(j.id || "").startsWith(FREIGHT_ROW_PREFIX)
@@ -73,6 +75,7 @@ export function ShipmentKpiCards({ jobs, months, onShowOverdue }: ShipmentKpiCar
       stats={stats}
       segmentKeys={["shipment"]}
       onNavigateJobs={() => onShowOverdue()}
+      extra={extra}
     />
   );
 }
