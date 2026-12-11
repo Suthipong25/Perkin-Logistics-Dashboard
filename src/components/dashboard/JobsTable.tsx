@@ -37,7 +37,7 @@ import {
   currentMonthKey,
 } from "@/lib/dashboard-helpers";
 import { Search, Layers, Plane, Ship, X, ChevronDown, Check, Calendar } from "lucide-react";
-import { ShipmentKpiCards } from "./overview/ShipmentKpiCards";
+import { ShipmentKpiCards, isKpiShipment } from "./overview/ShipmentKpiCards";
 import { DailyCompleteCard, DailyCompletePanel, DayStat } from "./overview/DailyComplete";
 import {
   buildCompletedLog,
@@ -356,11 +356,13 @@ export default function JobsTable({
 
   /* ==========================================================================
    * 0.9 MONTH COUNTS (MEMOIZED)
-   * จำนวนงานต่อเดือน สำหรับแถบรอบเดือนด้านบน
+   * จำนวนงานต่อเดือน สำหรับแถบรอบเดือนด้านบน — นับเฉพาะ Shipment ให้ตรงกับการ์ด KPI
+   * (ตารางด้านล่างยังแสดง Transport ด้วย จึงอาจมากกว่าตัวเลขนี้)
    * ========================================================================== */
   const monthCounts = useMemo(() => {
     const counts = new Map<string, number>();
     for (const j of jobs) {
+      if (!isKpiShipment(j)) continue;
       const m = getJobMonth(j);
       if (m) counts.set(m, (counts.get(m) || 0) + 1);
     }

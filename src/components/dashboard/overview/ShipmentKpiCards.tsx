@@ -18,6 +18,10 @@ const SHIPMENT_SERVICES = [
   { key: "AIR Export", name: "AIR Export", color: "#5288b6" },
 ];
 
+/** งานที่นับในการ์ด KPI Shipment (ไม่รวม Transport และแถว Freight) — แถบรอบเดือนใช้เงื่อนไขเดียวกัน */
+export const isKpiShipment = (j: JobRecord) =>
+  j.service !== "Transport" && !(j.id || "").startsWith(FREIGHT_ROW_PREFIX);
+
 interface ShipmentKpiCardsProps {
   jobs: JobRecord[];
   /** เดือนที่เลือกในตาราง (ว่าง = ทุกเดือน) */
@@ -30,9 +34,7 @@ interface ShipmentKpiCardsProps {
 /** การ์ด KPI 4 ใบแบบหน้าภาพรวม แต่นับเฉพาะ Shipment (SEA/AIR ไม่รวม Transport และ Freight) */
 export function ShipmentKpiCards({ jobs, months, onShowOverdue, extra }: ShipmentKpiCardsProps) {
   const stats = useMemo(() => {
-    const shipments = jobs.filter(
-      (j) => j.service !== "Transport" && !(j.id || "").startsWith(FREIGHT_ROW_PREFIX)
-    );
+    const shipments = jobs.filter(isKpiShipment);
     const mSet = months.length > 0 ? new Set(months) : null;
     const list = mSet ? shipments.filter((j) => mSet.has(getJobMonth(j) ?? "")) : shipments;
 
