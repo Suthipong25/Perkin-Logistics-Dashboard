@@ -300,6 +300,18 @@ export default function DashboardClient({
     return sum;
   }, [advanceRows]);
 
+  // ยอดเงิน (บาท) ของแต่ละการ์ดสรุป
+  const advAmount = useMemo(() => {
+    const amt = { uncleared: 0, overdue: 0, cleared: 0 };
+    for (const r of advanceRows) {
+      const v = r.amount || 0;
+      if (r.state === "cleared") amt.cleared += v;
+      else amt.uncleared += v;
+      if (r.state === "overdue") amt.overdue += v;
+    }
+    return amt;
+  }, [advanceRows]);
+
   const { advPayToOptions, advCustomerOptions } = useMemo(
     () => ({
       advPayToOptions: countOptions(advanceRows.map((r) => r.payTo)),
@@ -698,6 +710,9 @@ export default function DashboardClient({
                     <span className="block text-[12px] font-semibold text-[#526275]">{label}</span>
                     <span className={`block mt-1 text-[22px] font-bold tabular-nums ${color}`}>
                       {fmtNum(advSummary[k])} <span className="text-[13px] font-medium">รายการ</span>
+                    </span>
+                    <span className="block mt-0.5 text-[13px] font-semibold tabular-nums text-[#102238]">
+                      {fmtMoney(advAmount[k])} <span className="font-medium text-[#526275]">บาท</span>
                     </span>
                   </button>
                 ))}
