@@ -121,6 +121,23 @@ export function isExportJob(job: JobRecord): boolean {
   return (job.service || "").includes("Export") || /^(SH)?(SE|AE)/i.test(job.jobNo || "");
 }
 
+/**
+ * งานที่ไม่มี ETA/ETD ของตัวเอง → ยืมจากงาน Join (เช่น SH… Join SI…)
+ * `sources` = งานทั้งหมดที่ใช้ค้นหาเลข Join (รวมงาน Freight) เพื่อให้ทุกหน้านับงานเลยกำหนดตรงกัน
+ */
+export function withJoinDeadlines(jobs: JobRecord[], sources: JobRecord[] = jobs): JobRecord[] {
+  const byNo = new Map<string, JobRecord>();
+  for (const j of sources) if (j.jobNo && j.service !== "Transport") byNo.set(j.jobNo.trim().toUpperCase(), j);
+  return jobs.map((j) => {
+    if (!j.joinNo || j.service === "Transport") return j;
+    const exp = isExportJob(j);
+    if (exp ? isValidIso(j.etd) : isValidIso(j.eta)) return j;
+    const src = byNo.get(j.joinNo.trim().toUpperCase());
+    if (!src) return j;
+    return exp ? { ...j, etd: src.etd || j.etd } : { ...j, eta: src.eta || j.eta };
+  });
+}
+
 const SHEET_MONTH_MAP: Record<string, string> = {
   Jan: "2026-01", Feb: "2026-02", Mar: "2026-03", Apr: "2026-04",
   May: "2026-05", Jun: "2026-06", July: "2026-07", Aug: "2026-08",

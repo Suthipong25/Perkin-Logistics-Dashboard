@@ -4,7 +4,7 @@ import React from "react";
 import { CheckCircle2 } from "lucide-react";
 import { fmtNum, pct } from "@/lib/dashboard-helpers";
 
-interface SegmentStats {
+export interface SegmentStats {
   total: number;
   completed: number;
   open: number;
@@ -20,25 +20,28 @@ const SEGMENTS = [
   { key: "freight", label: "Freight", color: "#c07d53" },
 ] as const;
 
-type SegmentKey = (typeof SEGMENTS)[number]["key"];
+export type SegmentKey = (typeof SEGMENTS)[number]["key"];
 
 /** แถวแยก 3 ส่วน (Shipment / Transport / Freight) ใต้ตัวเลขหลักของแต่ละกล่อง */
 function SegmentRows({
   segments,
   render,
+  only,
 }: {
-  segments: Record<SegmentKey, SegmentStats>;
+  segments: Partial<Record<SegmentKey, SegmentStats>>;
   render: (s: SegmentStats) => React.ReactNode;
+  only?: readonly SegmentKey[];
 }) {
+  const list = SEGMENTS.filter((seg) => segments[seg.key] && (!only || only.includes(seg.key)));
   return (
     <ul className="mt-3 space-y-1">
-      {SEGMENTS.map((seg) => (
+      {list.map((seg) => (
         <li key={seg.key} className="flex items-center justify-between gap-2 text-xs">
           <span className="flex items-center gap-1.5 text-slate-600">
             <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: seg.color }} />
             {seg.label}
           </span>
-          <span className="num font-semibold text-slate-900">{render(segments[seg.key])}</span>
+          <span className="num font-semibold text-slate-900">{render(segments[seg.key] as SegmentStats)}</span>
         </li>
       ))}
     </ul>
@@ -47,7 +50,7 @@ function SegmentRows({
 
 interface OverviewKpiCardsProps {
   stats: {
-    segments: Record<SegmentKey, SegmentStats>;
+    segments: Partial<Record<SegmentKey, SegmentStats>>;
     total: number;
     shipmentCount: number;
     transportCount: number;
@@ -66,9 +69,11 @@ interface OverviewKpiCardsProps {
     }>;
   };
   onNavigateJobs: (overdueOnly?: boolean) => void;
+  /** แสดงแถวแยกเฉพาะบางส่วน เช่น ["shipment"] ในหน้าทะเบียนชิปเมนต์ (ไม่ระบุ = ทั้ง 3 ส่วน) */
+  segmentKeys?: readonly SegmentKey[];
 }
 
-export function OverviewKpiCards({ stats, onNavigateJobs }: OverviewKpiCardsProps) {
+export function OverviewKpiCards({ stats, onNavigateJobs, segmentKeys }: OverviewKpiCardsProps) {
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
       {/* KPI 1: ปริมาณชิปเมนต์รวม */}
@@ -83,6 +88,7 @@ export function OverviewKpiCards({ stats, onNavigateJobs }: OverviewKpiCardsProp
           </div>
           <SegmentRows
             segments={stats.segments}
+            only={segmentKeys}
             render={(x) => (
               <>
                 {fmtNum(x.total)}
@@ -130,6 +136,7 @@ export function OverviewKpiCards({ stats, onNavigateJobs }: OverviewKpiCardsProp
           </div>
           <SegmentRows
             segments={stats.segments}
+            only={segmentKeys}
             render={(x) => (
               <>
                 <span className="text-emerald-700">{pct(x.completed, x.total).toFixed(1)}%</span>
@@ -177,6 +184,7 @@ export function OverviewKpiCards({ stats, onNavigateJobs }: OverviewKpiCardsProp
           </div>
           <SegmentRows
             segments={stats.segments}
+            only={segmentKeys}
             render={(x) => (
               <>
                 {fmtNum(x.open)}
@@ -251,6 +259,7 @@ export function OverviewKpiCards({ stats, onNavigateJobs }: OverviewKpiCardsProp
           </div>
           <SegmentRows
             segments={stats.segments}
+            only={segmentKeys}
             render={(x) =>
               x.overdue === null ? (
                 <span className="font-normal text-slate-400" title="เที่ยวรถไม่มี ETD">—</span>

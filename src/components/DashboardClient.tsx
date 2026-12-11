@@ -29,7 +29,7 @@ import {
   QualityAlertsReport,
   SnapshotManifestEntry,
 } from "@/types/dashboard";
-import { fmtNum, fmtDate } from "@/lib/dashboard-helpers";
+import { fmtNum, fmtDate, withJoinDeadlines } from "@/lib/dashboard-helpers";
 import { PAGE_KEYS, type PageKey as AppPageKey } from "@/lib/permissions";
 
 const fmtMoney = (n: number | null | undefined) =>
@@ -276,7 +276,11 @@ export default function DashboardClient({
   // หน้าภาพรวม: หมวด Freight ใช้งาน AIR/OCEAN จากแท็บ AIR/OCEAN FREIGHT (ไม่นับเลขงานซ้ำ)
   const overviewJobs = useMemo(() => mergeFreightIntoJobs(jobs, freight.records), [jobs, freight]);
   // ทะเบียนชิปเมนต์: ไม่แสดงงาน Freight (SI/SE/AI/AE) — ดูได้ในแท็บ AIR/OCEAN FREIGHT
-  const shipmentJobs = useMemo(() => withoutFreightJobs(jobs), [jobs]);
+  // แต่ยังยืม ETA/ETD จากงาน Join (รวม Freight) เหมือนหน้าภาพรวม เพื่อให้นับงานเลยกำหนดตรงกัน
+  const shipmentJobs = useMemo(
+    () => withJoinDeadlines(withoutFreightJobs(jobs), overviewJobs),
+    [jobs, overviewJobs]
+  );
 
   const sameNoJobs = useMemo(
     () => (selectedJobNo ? jobs.filter((j) => j.jobNo === selectedJobNo) : []),
