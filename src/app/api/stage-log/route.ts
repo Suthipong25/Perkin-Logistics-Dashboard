@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { getDbPool } from "@/lib/db";
+import { cookies } from "next/headers";
 import { fetchStageLog } from "@/lib/stage-log";
+import { SESSION_COOKIE, verifySession } from "@/lib/auth-session";
+import { dataAccess } from "@/lib/permissions";
+import { FREIGHT_ROW_PREFIX } from "@/lib/freight-parser";
 
 export const dynamic = "force-dynamic";
 
@@ -9,7 +13,9 @@ export async function GET() {
   const p = getDbPool();
   if (!p) return NextResponse.json({ ok: true, entries: [] });
   try {
-    const entries = await fetchStageLog(p);
+    const may = dataAccess(await verifySession(cookies().get(SESSION_COOKIE)?.value));
+    const all = await fetchStageLog(p);
+    const entries = may.freight ? all : all.filter((e) => !e.key.startsWith(FREIGHT_ROW_PREFIX));
     return NextResponse.json({ ok: true, entries }, { headers: { "Cache-Control": "no-store" } });
   } catch (err: any) {
     console.error("[API] stage-log error:", err);

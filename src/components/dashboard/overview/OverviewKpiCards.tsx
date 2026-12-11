@@ -71,11 +71,17 @@ interface OverviewKpiCardsProps {
   onNavigateJobs: (overdueOnly?: boolean) => void;
   /** แสดงแถวแยกเฉพาะบางส่วน เช่น ["shipment"] ในหน้าทะเบียนชิปเมนต์ (ไม่ระบุ = ทั้ง 3 ส่วน) */
   segmentKeys?: readonly SegmentKey[];
+  /** การ์ดใบที่ 5 (กว้างกว่า) เช่น "ปิดงานวันนี้" ในหน้าทะเบียนชิปเมนต์ */
+  extra?: React.ReactNode;
 }
 
-export function OverviewKpiCards({ stats, onNavigateJobs, segmentKeys }: OverviewKpiCardsProps) {
+export function OverviewKpiCards({ stats, onNavigateJobs, segmentKeys, extra }: OverviewKpiCardsProps) {
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+    <div
+      className={`grid grid-cols-1 sm:grid-cols-2 gap-4 ${
+        extra ? "xl:grid-cols-[repeat(4,minmax(0,1fr))_minmax(0,1.4fr)]" : "xl:grid-cols-4"
+      }`}
+    >
       {/* KPI 1: ปริมาณชิปเมนต์รวม */}
       <div className="bg-white rounded-xl border border-slate-200/90 p-5 shadow-xs flex flex-col justify-between hover:border-slate-300 card-hover-lift animate-fade-in-up">
         <div>
@@ -296,6 +302,7 @@ export function OverviewKpiCards({ stats, onNavigateJobs, segmentKeys }: Overvie
           </div>
         </div>
       </div>
+      {extra && <div className="sm:col-span-2 xl:col-span-1 min-w-0 flex">{extra}</div>}
     </div>
   );
 }

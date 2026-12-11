@@ -38,6 +38,7 @@ const USER_ACCESS: Record<string, Access> = {
       "/api/advances", // เงินทดรองจ่าย (อัปโหลด Advance Report)
       "/api/sync", // ปุ่มรีเฟรช (ตัดข้อมูลที่ไม่มีสิทธิ์ออก)
       "/api/uploads", // นำเข้าไฟล์ FWD
+      "/api/stage-log", // วันที่ปิดงานรายวัน (route ตัด log ของ Freight ออกเมื่อไม่มีสิทธิ์)
     ],
   },
 };

@@ -37,6 +37,16 @@ import {
 } from "@/lib/dashboard-helpers";
 import { Search, Layers, Plane, Ship, X, ChevronDown, Check } from "lucide-react";
 import { ShipmentKpiCards } from "./overview/ShipmentKpiCards";
+import { DailyCompleteCard, DailyCompletePanel, DayStat } from "./overview/DailyComplete";
+import {
+  buildCompletedLog,
+  completedDateOf,
+  CompletedInfo,
+  fmtDayShort,
+  isShipmentJob,
+  StageLogItem,
+  todayBangkok,
+} from "@/lib/completion";
 import ColumnFilter, { countOptions, FilterOptions, FilterText } from "./ColumnFilter";
 
 /**
@@ -264,6 +274,45 @@ export default function JobsTable({
   const [dateMode, setDateMode] = useState<"all" | "etd" | "eta">("all");
   // หน้าปัจจุบัน
   const [pageNum, setPageNum] = useState(1);
+
+  // กรองเฉพาะงานที่ปิด (Job Complete) ในวันที่เลือก (YYYY-MM-DD) จากการ์ด/แผงรายวัน
+  const [completedDay, setCompletedDay] = useState<string | null>(null);
+  const [stageLog, setStageLog] = useState<StageLogItem[]>([]);
+  const [today, setToday] = useState(() => todayBangkok());
+  useEffect(() => {
+    let alive = true;
+    setToday(todayBangkok());
+    fetch("/api/stage-log", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (alive && Array.isArray(d?.entries)) setStageLog(d.entries);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [jobs]);
+
+  // id งาน → วันที่ปิดงาน (เฉพาะงาน Shipment ที่สถานะ Completed)
+  const completedMap = useMemo(() => {
+    const log = buildCompletedLog(stageLog);
+    const map = new Map<string, CompletedInfo>();
+    for (const j of jobs) {
+      if (!isShipmentJob(j)) continue;
+      const info = completedDateOf(j, log);
+      if (info) map.set(String(j.id || ""), info);
+    }
+    return map;
+  }, [jobs, stageLog]);
+
+  const selectCompletedDay = (day: string | null) => {
+    setCompletedDay(day);
+    if (day) {
+      setOverdueOnly(false);
+      setStatusFilter("all");
+    }
+    setPageNum(1);
+  };
   const pageSize = 25;
 
   const hasActiveFilters =
@@ -276,7 +325,8 @@ export default function JobsTable({
     statusFilter !== "all" ||
     customsFilter !== "all" ||
     dateMode !== "all" ||
-    overdueOnly;
+    overdueOnly ||
+    completedDay !== null;
 
   // งาน Import (SEA/AIR Import, เลขงาน SI/AI) — ไม่รวมแถว Transport
   const isImportJob = (j: JobRecord) =>
@@ -295,6 +345,7 @@ export default function JobsTable({
     setCustomsFilter("all");
     setDateMode("all");
     setOverdueOnly(false);
+    setCompletedDay(null);
     setPageNum(1);
   };
 
@@ -410,7 +461,9 @@ export default function JobsTable({
    * ========================================================================== */
   const fwdCounts = useMemo(() => {
     let baseList = jobs;
-    if (selectedMonths.length > 0) {
+    if (completedDay) {
+      baseList = baseList.filter((j) => completedMap.get(String(j.id || ""))?.date === completedDay);
+    } else if (selectedMonths.length > 0) {
       const mSet = new Set(selectedMonths);
       baseList = baseList.filter((j) => mSet.has(getJobMonth(j) || ""));
     }
@@ -452,7 +505,37 @@ export default function JobsTable({
       counts[classifyJob(j)]++;
     }
     return counts;
-  }, [jobs, selectedMonths, serviceFilter, selectedCustomers, selectedCs, overdueOnly]);
+  }, [jobs, selectedMonths, serviceFilter, selectedCustomers, selectedCs, overdueOnly, completedDay, completedMap]);
+
+  /* ==========================================================================
+   * 1.2 JOB COMPLETE รายวัน — งาน Shipment ตามตัวกรองบริการ / ลูกค้า / CS
+   * ========================================================================== */
+  const dayStats = useMemo(() => {
+    const codeOf = new Map<string, string>(SERVICES.map((s) => [s.key.toUpperCase(), s.code]));
+    const custSet = selectedCustomers.length
+      ? new Set(selectedCustomers.map((c) => normalizeTraderName(c).toLowerCase()).filter(Boolean))
+      : null;
+    const csSet = selectedCs.length ? new Set(selectedCs) : null;
+    const out = new Map<string, DayStat>();
+    for (const j of jobs) {
+      const info = completedMap.get(String(j.id || ""));
+      if (!info) continue;
+      if (serviceFilter !== "all" && j.service !== serviceFilter) continue;
+      if (custSet) {
+        const c1 = normalizeTraderName(j.consignee).toLowerCase();
+        const c2 = normalizeTraderName(j.customer).toLowerCase();
+        if (!custSet.has(c1) && !custSet.has(c2)) continue;
+      }
+      if (csSet && !matchesCsSet(j, csSet)) continue;
+      const st = out.get(info.date) ?? { total: 0, byService: {}, estimated: 0 };
+      st.total += 1;
+      if (info.estimated) st.estimated += 1;
+      const code = codeOf.get((j.service || "").toUpperCase()) || j.service || "อื่นๆ";
+      st.byService[code] = (st.byService[code] || 0) + 1;
+      out.set(info.date, st);
+    }
+    return out;
+  }, [jobs, completedMap, serviceFilter, selectedCustomers, selectedCs]);
 
   /* ==========================================================================
    * 2. FILTERED & SORTED JOBS (MEMOIZED)
@@ -461,8 +544,13 @@ export default function JobsTable({
   const filteredJobs = useMemo(() => {
     let list = [...jobs];
 
+    // 2.0 กรองตามวันที่ปิดงาน (จากการ์ด/แผงรายวัน) — ข้ามตัวกรองเดือน เพราะเดือนงานอาจต่างจากวันปิด
+    if (completedDay) {
+      list = list.filter((j) => completedMap.get(String(j.id || ""))?.date === completedDay);
+    }
+
     // 2.1 กรองตามเดือน (รองรับหลายเดือนแบบ Checklist)
-    if (selectedMonths.length > 0) {
+    if (!completedDay && selectedMonths.length > 0) {
       const mSet = new Set(selectedMonths);
       list = list.filter((j) => mSet.has(getJobMonth(j) || ""));
     }
@@ -601,7 +689,7 @@ export default function JobsTable({
     });
 
     return list;
-  }, [jobs, selectedMonths, serviceFilter, selectedCustomers, selectedCs, statusFilter, customsFilter, overdueOnly, q, jobNoFilter, sortCol, jobSortDir, dateMode]);
+  }, [jobs, selectedMonths, serviceFilter, selectedCustomers, selectedCs, statusFilter, customsFilter, overdueOnly, q, jobNoFilter, sortCol, jobSortDir, dateMode, completedDay, completedMap]);
 
   // คำนวณจำนวนหน้าทั้งหมด
   const totalPages = Math.max(1, Math.ceil(filteredJobs.length / pageSize));
@@ -611,7 +699,18 @@ export default function JobsTable({
    * ========================================================================== */
   return (
     <div className="space-y-6">
-    <ShipmentKpiCards jobs={jobs} months={selectedMonths} onShowOverdue={() => setOverdueOnly(true)} />
+    <ShipmentKpiCards
+      jobs={jobs}
+      months={selectedMonths}
+      onShowOverdue={() => {
+        setCompletedDay(null);
+        setOverdueOnly(true);
+      }}
+      extra={
+        <DailyCompleteCard stats={dayStats} today={today} selectedDay={completedDay} onSelectDay={selectCompletedDay} />
+      }
+    />
+    <DailyCompletePanel stats={dayStats} today={today} selectedDay={completedDay} onSelectDay={selectCompletedDay} />
     <section className="bg-white rounded-[12px] border border-[#dce2e8] shadow-xs">
       {/* --------------------------------------------------------------------
        * TOOLBAR: ค้นหา, กรองบริการ, กรองเดือน, กรองสถานะ, และกรองงานเกินกำหนด
@@ -1002,6 +1101,19 @@ export default function JobsTable({
           <span>เฉพาะเกินกำหนด</span>
         </label>
 
+        {/* ตัวกรองวันที่ปิดงาน (ตั้งจากการ์ด/แผงรายวัน) */}
+        {completedDay && (
+          <button
+            type="button"
+            onClick={() => selectCompletedDay(null)}
+            aria-label="ยกเลิกตัวกรองวันที่ปิดงาน"
+            className="h-9 px-3 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <span>ปิดงาน {fmtDayShort(completedDay)}</span>
+            <X className="w-3.5 h-3.5" />
+          </button>
+        )}
+
         {/* ปุ่มล้างตัวกรองทั้งหมด (1 คลิก) */}
         {hasActiveFilters && (
           <button
@@ -1255,6 +1367,7 @@ export default function JobsTable({
                   </button>
                 </div>
               </th>
+              <th className="py-3.5 px-3 whitespace-nowrap">วันที่ปิดงาน</th>
               <th className="py-3.5 px-3">สายเรือ / ตู้ / เส้นทาง</th>
               <th className="py-3.5 px-3">
                 <ColumnFilter
@@ -1279,7 +1392,7 @@ export default function JobsTable({
           <tbody className="divide-y divide-slate-100 text-[13px] tabular-nums">
             {filteredJobs.length === 0 && (
               <tr>
-                <td colSpan={11} className="py-12 px-4 text-center text-slate-500">
+                <td colSpan={12} className="py-12 px-4 text-center text-slate-500">
                   ไม่พบงานที่ตรงกับตัวกรอง
                 </td>
               </tr>
@@ -1413,6 +1526,19 @@ export default function JobsTable({
                               <div className={exp ? sub : main}>ETA: {fmtDate(j.eta)}</div>
                             )}
                           </>
+                        );
+                      })()}
+                    </td>
+
+                    {/* วันที่ปิดงาน (≈ = ประมาณจากวันเคลียร์ ไม่มี log) */}
+                    <td className="py-3 px-3 whitespace-nowrap text-[12.5px]">
+                      {(() => {
+                        const info = completedMap.get(String(j.id || ""));
+                        if (!info) return <span className="text-slate-300">—</span>;
+                        return info.estimated ? (
+                          <span className="text-slate-400" title="ประมาณจากวันเคลียร์ (ไม่มี log)">≈ {fmtDate(info.date)}</span>
+                        ) : (
+                          <span className="font-semibold text-emerald-800">{fmtDate(info.date)}</span>
                         );
                       })()}
                     </td>
