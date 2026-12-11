@@ -6,7 +6,11 @@ import { logActivity } from "@/lib/activity-log";
 export async function POST(req: NextRequest) {
   const user = await verifySession(req.cookies.get(SESSION_COOKIE)?.value);
   if (user) await logActivity(req, "Logout", {}, true, user);
-  const res = NextResponse.json({ ok: true });
+  // ส่งจากฟอร์ม HTML (หน้าไม่มีสิทธิ์) → กลับหน้า login · เรียกจาก fetch → ตอบ JSON
+  const fromForm = (req.headers.get("accept") || "").includes("text/html");
+  const res = fromForm
+    ? NextResponse.redirect(new URL("/login", req.url), 303)
+    : NextResponse.json({ ok: true });
   res.cookies.set(SESSION_COOKIE, "", { httpOnly: true, path: "/", maxAge: 0 });
   return res;
 }

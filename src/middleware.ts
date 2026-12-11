@@ -4,6 +4,7 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { SESSION_COOKIE, verifySession } from "@/lib/auth-session";
+import { canAccessApi } from "@/lib/permissions";
 
 // logout ต้องเรียกได้เสมอ เพื่อให้ลบ cookie ได้แม้ session หมดอายุแล้ว
 const PUBLIC = ["/login", "/api/auth/login", "/api/auth/logout"];
@@ -17,7 +18,13 @@ export async function middleware(req: NextRequest) {
     if (user && pathname === "/login") return NextResponse.redirect(new URL("/", req.url));
     return NextResponse.next();
   }
-  if (user) return NextResponse.next();
+  if (user) {
+    // สิทธิ์รายหน้าเช็กใน page.tsx · API เช็กที่นี่ (ไม่มีสิทธิ์ = 403)
+    if (pathname.startsWith("/api/") && !canAccessApi(user, pathname)) {
+      return NextResponse.json({ ok: false, error: "ไม่มีสิทธิ์เข้าถึงข้อมูลนี้" }, { status: 403 });
+    }
+    return NextResponse.next();
+  }
 
   if (pathname.startsWith("/api/")) {
     return NextResponse.json({ ok: false, error: "กรุณาเข้าสู่ระบบ" }, { status: 401 });
