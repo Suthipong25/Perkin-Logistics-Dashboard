@@ -124,31 +124,27 @@ export function OverviewKpiCards({ stats, onNavigateJobs, segmentKeys, extra }: 
       <div className="bg-white rounded-xl border border-slate-200/90 p-5 shadow-xs flex flex-col justify-between hover:border-slate-300 card-hover-lift animate-fade-in-up [animation-delay:60ms]">
         <div>
           <div className="flex items-center justify-between text-xs text-slate-500 font-medium">
-            <span>อัตราปิดงานสำเร็จ</span>
+            <span>ปิดงานสำเร็จ</span>
             <span className="text-[11px] font-mono text-emerald-700 font-semibold">
               DELIVERY
             </span>
           </div>
           <div className="mt-2 text-[38px] font-extrabold leading-tight tracking-tight num text-emerald-700">
-            {pct(stats.completed, stats.total).toFixed(1)}
-            <span className="text-xl ml-1 font-semibold text-slate-500">%</span>
+            {fmtNum(stats.completed)}
+            <span className="text-xl ml-1 font-semibold text-slate-500">งาน</span>
           </div>
           <div className="mt-1 text-xs text-slate-600">
-            ปิดงานสมบูรณ์แล้ว{" "}
-            <strong className="text-slate-900 font-semibold">
-              {fmtNum(stats.completed)}
-            </strong>{" "}
-            จาก {fmtNum(stats.total)} งาน
+            จากทั้งหมด{" "}
+            <strong className="text-slate-900 font-semibold">{fmtNum(stats.total)}</strong>{" "}
+            งาน
           </div>
           <SegmentRows
             segments={stats.segments}
             only={segmentKeys}
             render={(x) => (
               <>
-                <span className="text-emerald-700">{pct(x.completed, x.total).toFixed(1)}%</span>
-                <span className="ml-1 font-normal text-slate-400">
-                  {fmtNum(x.completed)}/{fmtNum(x.total)}
-                </span>
+                <span className="text-emerald-700">{fmtNum(x.completed)}</span>
+                <span className="ml-1 font-normal text-slate-400">/ {fmtNum(x.total)}</span>
               </>
             )}
           />
