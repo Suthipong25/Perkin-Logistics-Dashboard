@@ -312,6 +312,18 @@ export default function DashboardClient({
     return amt;
   }, [advanceRows]);
 
+  // ยอดที่ยังไม่เคลียร์จริง = Advance − Clear (คอลัมน์ DIFF ในรายงาน) ของรายการที่ยังไม่มี Clear No
+  const advOutstanding = useMemo(() => {
+    const out = { total: 0, pending: 0, overdue: 0 };
+    for (const r of advanceRows) {
+      if (r.state === "cleared") continue;
+      const v = Math.max(0, (r.amount || 0) - (r.cleared || 0));
+      out.total += v;
+      out[r.state] += v;
+    }
+    return out;
+  }, [advanceRows]);
+
   const { advPayToOptions, advCustomerOptions } = useMemo(
     () => ({
       advPayToOptions: countOptions(advanceRows.map((r) => r.payTo)),
@@ -688,10 +700,21 @@ export default function DashboardClient({
             return (
               <div className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {/* ยอดเงิน Advance ที่ยังค้าง (ยังไม่มี Clear No) */}
+                <div className="bg-[#c9252d] text-white rounded-[12px] border border-[#a51d24] ring-2 ring-[#c9252d]/25 px-4 py-3.5 shadow-xs">
+                  <span className="block text-[12px] font-semibold text-white/90">
+                    ยอดที่ยังไม่เคลียร์ ({fmtNum(advSummary.uncleared)} รายการ)
+                  </span>
+                  <span className="block mt-1 text-[24px] font-extrabold tabular-nums">
+                    {fmtMoney(advOutstanding.total)} <span className="text-[13px] font-medium">บาท</span>
+                  </span>
+                  <span className="block mt-0.5 text-[12px] text-white/90 tabular-nums">
+                    ไม่เกิน 5 วัน {fmtMoney(advOutstanding.pending)} · เกิน 5 วัน {fmtMoney(advOutstanding.overdue)}
+                  </span>
+                </div>
                 {(
                   [
                     ["uncleared", "ยังไม่เคลียร์", "text-[#b45309]"],
-                    ["overdue", "ยังไม่เคลียร์ เกิน 5 วัน", "text-[#c9252d]"],
                     ["cleared", "เคลียร์แล้ว", "text-[#0d7a5f]"],
                   ] as const
                 ).map(([k, label, color]) => (
