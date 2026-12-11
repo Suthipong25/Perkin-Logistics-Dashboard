@@ -32,9 +32,16 @@ const USER_ACCESS: Record<string, Access> = {
   piano: FULL,
   toom: FULL,
   csperkin: {
-    pages: ["jobs", "advances"],
-    // ดูทะเบียนชิปเมนต์ (เปิด/แก้ใน Drawer) · เงินทดรองจ่าย (อัปโหลด Advance Report) · ปุ่มรีเฟรช (ตัดข้อมูลที่ไม่มีสิทธิ์ออก)
-    api: ["/api/jobs/", "/api/advances", "/api/sync"],
+    pages: ["overview", "jobs", "advances", "freight", "upload", "safety"],
+    api: [
+      "/api/jobs/", // ทะเบียนชิปเมนต์ (เปิด/แก้ใน Drawer)
+      "/api/advances", // เงินทดรองจ่าย (อัปโหลด Advance Report)
+      "/api/sync", // ปุ่มรีเฟรช (ตัดข้อมูลที่ไม่มีสิทธิ์ออก)
+      "/api/stage-log", // ภาพรวม
+      "/api/freight", // AIR/OCEAN FREIGHT
+      "/api/uploads", // นำเข้าไฟล์ FWD
+      "/api/backups", // สำรองและกู้คืน
+    ],
   },
 };
 
@@ -49,6 +56,19 @@ export const canAccessPage = (user: string | null | undefined, page: string) =>
   (accessOf(user).pages as readonly string[]).includes(page);
 
 export const hasFullAccess = (user: string | null | undefined) => accessOf(user).api === "all";
+
+/** ชุดข้อมูลที่ส่งไปเบราว์เซอร์ได้ ตามหน้าที่มีสิทธิ์ */
+export function dataAccess(user: string | null | undefined) {
+  const can = (...p: PageKey[]) => p.some((k) => canAccessPage(user, k));
+  return {
+    transport: can("transport", "overview", "upload"),
+    advances: can("advances"),
+    freight: can("freight"),
+    soa: can("soa"),
+    /** qualityAlerts + snapshots */
+    safety: can("safety"),
+  };
+}
 
 export function canAccessApi(user: string | null | undefined, pathname: string): boolean {
   const { api } = accessOf(user);

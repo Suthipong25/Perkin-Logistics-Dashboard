@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { SESSION_COOKIE, verifySession } from "@/lib/auth-session";
-import { hasFullAccess } from "@/lib/permissions";
+import { dataAccess } from "@/lib/permissions";
 import { execFile } from "child_process";
 import { promisify } from "util";
 import fs from "fs";
@@ -51,30 +51,19 @@ export async function POST() {
       pgTransport && pgTransport.length > 0 ? pgTransport : getTransport();
 
     const advances = pgAdvances && pgAdvances.length > 0 ? pgAdvances : ADVANCE_ROWS;
-    // ผู้ใช้สิทธิ์จำกัด (เช่น CSPerkin) ได้เฉพาะงานชิปเมนต์และเงินทดรองจ่าย
-    const full = hasFullAccess(await verifySession(cookies().get(SESSION_COOKIE)?.value));
-    const payload = full
-      ? {
-          ok: true,
-          source: "Local Master Database",
-          totalJobs: jobs.length,
-          totalTransport: transport.length,
-          jobs,
-          transport,
-          quality: getQuality(),
-          qualityAlerts: getQualityAlerts(),
-          snapshots: getSnapshots(),
-          advances,
-          timestamp: new Date().toISOString(),
-        }
-      : {
-          ok: true,
-          source: "Local Master Database",
-          totalJobs: jobs.length,
-          jobs,
-          advances,
-          timestamp: new Date().toISOString(),
-        };
+    // ส่งเฉพาะชุดข้อมูลของหน้าที่ผู้ใช้มีสิทธิ์ (เช่น CSPerkin ไม่มีตารางเดินรถ/SOA)
+    const may = dataAccess(await verifySession(cookies().get(SESSION_COOKIE)?.value));
+    const payload = {
+      ok: true,
+      source: "Local Master Database",
+      totalJobs: jobs.length,
+      jobs,
+      quality: getQuality(),
+      ...(may.transport ? { totalTransport: transport.length, transport } : {}),
+      ...(may.safety ? { qualityAlerts: getQualityAlerts(), snapshots: getSnapshots() } : {}),
+      ...(may.advances ? { advances } : {}),
+      timestamp: new Date().toISOString(),
+    };
 
     return NextResponse.json(
       payload,

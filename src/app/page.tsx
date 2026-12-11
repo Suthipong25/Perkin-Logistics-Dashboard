@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 import DashboardClient from "@/components/DashboardClient";
 import { SESSION_COOKIE, verifySession } from "@/lib/auth-session";
-import { PAGE_KEYS, pagesFor, hasFullAccess, type PageKey } from "@/lib/permissions";
+import { PAGE_KEYS, pagesFor, dataAccess, type PageKey } from "@/lib/permissions";
 import {
   getJobs,
   getTransport,
@@ -49,29 +49,28 @@ export default async function HomePage({
     );
   }
   // ผู้ใช้สิทธิ์จำกัดไม่ต้องดึง (และไม่ส่ง) ข้อมูลของหน้าที่ไม่มีสิทธิ์ไปที่เบราว์เซอร์
-  const full = hasFullAccess(currentUser);
-  const want = (p: PageKey) => allowedPages.includes(p);
+  const may = dataAccess(currentUser);
 
   // เปิดหน้า SOA ตรง ๆ: ดึงไปพร้อมข้อมูลอื่นเลย ไม่ต้องรอหน้าโหลดเสร็จแล้วค่อยเรียก /api/soa
   const [pgJobs, pgTransport, pgAdvances, pgFreight, soa] = await Promise.all([
     fetchJobsFromPostgres(),
-    full ? fetchTransportFromPostgres() : Promise.resolve([]),
-    want("advances") ? fetchAdvancesFromPostgres() : Promise.resolve([]),
-    full ? fetchFreightFromPostgres() : Promise.resolve(null),
-    searchParams?.page === "soa" && want("soa") ? fetchSoaSnapshot() : null,
+    may.transport ? fetchTransportFromPostgres() : Promise.resolve([]),
+    may.advances ? fetchAdvancesFromPostgres() : Promise.resolve([]),
+    may.freight ? fetchFreightFromPostgres() : Promise.resolve(null),
+    searchParams?.page === "soa" && may.soa ? fetchSoaSnapshot() : null,
   ]);
 
   // ตั้งค่าฐานข้อมูลไว้แต่ดึงไม่ได้ = หน้าเว็บกำลังแสดงข้อมูลสำรองจากไฟล์ ต้องแจ้งผู้ใช้
   const dbUnavailable = Boolean(getDbPool()) && (pgJobs === null || pgTransport === null);
 
   const jobs = pgJobs && pgJobs.length > 0 ? pgJobs : getJobs();
-  const transport = !full ? [] : pgTransport && pgTransport.length > 0 ? pgTransport : getTransport();
-  const advances = !want("advances") ? [] : pgAdvances && pgAdvances.length > 0 ? pgAdvances : ADVANCE_ROWS;
+  const transport = !may.transport ? [] : pgTransport && pgTransport.length > 0 ? pgTransport : getTransport();
+  const advances = !may.advances ? [] : pgAdvances && pgAdvances.length > 0 ? pgAdvances : ADVANCE_ROWS;
   const quality = getQuality();
-  const qualityAlerts = full ? getQualityAlerts() : undefined;
-  const snapshots = full ? getSnapshots() : [];
+  const qualityAlerts = may.safety ? getQualityAlerts() : undefined;
+  const snapshots = may.safety ? getSnapshots() : [];
   // Freight: Supabase (public.freight_jobs) ก่อน ถ้ายังไม่มีตาราง/ข้อมูลใช้ data/freight.json
-  const freight = !full ? undefined : pgFreight && pgFreight.records.length > 0 ? pgFreight : getFreight();
+  const freight = !may.freight ? undefined : pgFreight && pgFreight.records.length > 0 ? pgFreight : getFreight();
 
   const validPages: readonly PageKey[] = PAGE_KEYS;
   const initialPage: PageKey =
