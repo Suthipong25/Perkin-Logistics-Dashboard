@@ -51,10 +51,10 @@ import {
 
 /** 4 กราฟแยกตามสถานะงาน (สีเดียวกับ Service Breakdown) */
 const STAGE_CHARTS: { key: JobStage; label: string; color: string }[] = [
-  { key: "Booking", label: "Job Booking Request", color: "#8b5cf6" },
-  { key: "Control", label: "Job Control", color: "#0284c7" },
-  { key: "Waiting", label: "Job Waiting", color: "#f56a22" },
-  { key: "Completed", label: "Job Complete", color: "#0d7a5f" },
+  { key: "Booking", label: "Job Booking Request by Job Date", color: "#8b5cf6" },
+  { key: "Control", label: "Job Control by Clearing Date", color: "#0284c7" },
+  { key: "Waiting", label: "Job Waiting by Closing Job", color: "#f56a22" },
+  { key: "Completed", label: "Job Complete by INV", color: "#0d7a5f" },
 ];
 
 export interface OverviewViewProps {
