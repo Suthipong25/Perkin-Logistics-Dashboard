@@ -32,15 +32,12 @@ const USER_ACCESS: Record<string, Access> = {
   piano: FULL,
   toom: FULL,
   csperkin: {
-    pages: ["overview", "jobs", "advances", "freight", "upload", "safety"],
+    pages: ["jobs", "advances", "upload"],
     api: [
       "/api/jobs/", // ทะเบียนชิปเมนต์ (เปิด/แก้ใน Drawer)
       "/api/advances", // เงินทดรองจ่าย (อัปโหลด Advance Report)
       "/api/sync", // ปุ่มรีเฟรช (ตัดข้อมูลที่ไม่มีสิทธิ์ออก)
-      "/api/stage-log", // ภาพรวม
-      "/api/freight", // AIR/OCEAN FREIGHT
       "/api/uploads", // นำเข้าไฟล์ FWD
-      "/api/backups", // สำรองและกู้คืน
     ],
   },
 };
