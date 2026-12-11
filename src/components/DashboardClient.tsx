@@ -31,6 +31,9 @@ import {
 } from "@/types/dashboard";
 import { fmtNum, fmtDate } from "@/lib/dashboard-helpers";
 
+const fmtMoney = (n: number | null | undefined) =>
+  new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(n || 0));
+
 // นำเข้าคอมโพเนนต์ย่อยที่แยกส่วนไว้ในโฟลเดอร์ src/components/dashboard/
 import OverviewView from "./dashboard/OverviewView";
 import JobsTable from "./dashboard/JobsTable";
@@ -265,6 +268,7 @@ export default function DashboardClient({
   const [advPage, setAdvPage] = useState(1);
   const [advFilter, setAdvFilter] = useState(NO_ADV_FILTER);
   const [advSortDir, setAdvSortDir] = useState<"asc" | "desc">("desc");
+  const [advSortCol, setAdvSortCol] = useState<"advNo" | "status" | "amount">("advNo");
   const advPageSize = 50;
 
   // ค้นหา Job Record ที่กำลังเลือกเปิดดูใน Drawer + ดัชนี O(1) สำหรับหน้า Advances
@@ -333,10 +337,23 @@ export default function DashboardClient({
         }
         return true;
       })
-      .sort((a, b) =>
-        advSortDir === "desc" ? b.advNo.localeCompare(a.advNo) : a.advNo.localeCompare(b.advNo)
-      );
-  }, [advanceRows, advState, advQ, advSortDir, advFilter]);
+      .sort((a, b) => {
+        const dir = advSortDir === "desc" ? -1 : 1;
+        if (advSortCol === "status") {
+          // เคลียร์แล้วถือว่าค้าง -1 วัน → อยู่ท้ายสุดเมื่อเรียงมากไปน้อย; วันเท่ากันเรียง Adv. No ใหม่สุดก่อน
+          const ka = a.state === "cleared" ? -1 : a.ageDays;
+          const kb = b.state === "cleared" ? -1 : b.ageDays;
+          if (ka !== kb) return (ka - kb) * dir;
+          return b.advNo.localeCompare(a.advNo);
+        }
+        if (advSortCol === "amount" && a.amount !== b.amount) return (a.amount - b.amount) * dir;
+        return a.advNo.localeCompare(b.advNo) * dir;
+      });
+  }, [advanceRows, advState, advQ, advSortCol, advSortDir, advFilter]);
+  const filteredAdvTotal = useMemo(
+    () => filteredAdvances.reduce((s, r) => s + (r.amount || 0), 0),
+    [filteredAdvances]
+  );
 
   // แท็บเบราว์เซอร์แสดงหัวข้อของหน้าที่เปิดอยู่
   useEffect(() => {
@@ -722,6 +739,8 @@ export default function DashboardClient({
                     </div>
                     <span className="text-xs font-medium text-slate-500">
                       พบ <strong className="text-slate-900 font-bold tabular-nums">{fmtNum(filteredAdvances.length)}</strong> รายการ
+                      {" · "}รวม{" "}
+                      <strong className="text-slate-900 font-bold tabular-nums">{fmtMoney(filteredAdvTotal)}</strong> บาท
                     </span>
                     {hasAdvFilters && (
                       <button
@@ -740,15 +759,21 @@ export default function DashboardClient({
                     <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500">
                       เรียงตาม:
                       <select
-                        value={advSortDir}
+                        value={`${advSortCol}_${advSortDir}`}
                         onChange={(e) => {
-                          setAdvSortDir(e.target.value as "asc" | "desc");
+                          const [col, dir] = e.target.value.split("_") as ["advNo" | "status" | "amount", "asc" | "desc"];
+                          setAdvSortCol(col);
+                          setAdvSortDir(dir);
                           setAdvPage(1);
                         }}
                         className="h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-[#073766] cursor-pointer"
                       >
-                        <option value="desc">ใหม่สุดก่อน (Adv. No)</option>
-                        <option value="asc">เก่าสุดก่อน (Adv. No)</option>
+                        <option value="advNo_desc">ใหม่สุดก่อน (Adv. No)</option>
+                        <option value="advNo_asc">เก่าสุดก่อน (Adv. No)</option>
+                        <option value="status_desc">สถานะ: ค้างนานสุดก่อน (มาก→น้อย)</option>
+                        <option value="status_asc">สถานะ: ค้างน้อยสุดก่อน (น้อย→มาก)</option>
+                        <option value="amount_desc">ยอด Advance: มาก→น้อย</option>
+                        <option value="amount_asc">ยอด Advance: น้อย→มาก</option>
                       </select>
                     </label>
                   </div>
@@ -757,7 +782,7 @@ export default function DashboardClient({
                 </div>
 
                 <div className="table-scroll">
-                  <table className="w-full text-left border-collapse min-w-[1160px]">
+                  <table className="w-full text-left border-collapse min-w-[1280px]">
                     <thead>
                       <tr className="bg-[#f4f2ee] border-b border-slate-200 text-[12px] font-bold text-slate-700 whitespace-nowrap">
                         <th className="py-3.5 pl-4 pr-1 w-10 text-right text-slate-400">#</th>
@@ -840,6 +865,7 @@ export default function DashboardClient({
                             />
                           </ColumnFilter>
                         </th>
+                        <th className="py-3.5 px-3 text-right">ยอด Advance (บาท)</th>
                         <th className="py-3.5 px-3">
                           <ColumnFilter
                             label="วันที่เคลียร์ / Clear No"
@@ -857,12 +883,47 @@ export default function DashboardClient({
                         <th className="py-3.5 px-3">
                           <ColumnFilter
                             label="สถานะ"
-                            active={advState !== "all"}
+                            active={advState !== "all" || advSortCol === "status"}
                             onClear={() => {
                               setAdvState("all");
+                              if (advSortCol === "status") {
+                                setAdvSortCol("advNo");
+                                setAdvSortDir("desc");
+                              }
                               setAdvPage(1);
                             }}
                           >
+                            <div className="flex gap-1 p-1 border-b border-slate-100" role="group" aria-label="เรียงสถานะ">
+                              {([
+                                ["desc", "มาก → น้อย"],
+                                ["asc", "น้อย → มาก"],
+                              ] as const).map(([dir, label]) => {
+                                const on = advSortCol === "status" && advSortDir === dir;
+                                return (
+                                  <button
+                                    key={dir}
+                                    type="button"
+                                    aria-pressed={on}
+                                    onClick={() => {
+                                      if (on) {
+                                        setAdvSortCol("advNo");
+                                        setAdvSortDir("desc");
+                                      } else {
+                                        setAdvSortCol("status");
+                                        setAdvSortDir(dir);
+                                      }
+                                      setAdvPage(1);
+                                    }}
+                                    className={`flex-1 px-2 py-1.5 rounded-md text-[12px] font-semibold cursor-pointer ${
+                                      on ? "bg-[#0284c7] text-white" : "bg-slate-50 text-slate-600 hover:bg-slate-100"
+                                    }`}
+                                    title="เรียงตามจำนวนวันค้างเคลียร์"
+                                  >
+                                    {label}
+                                  </button>
+                                );
+                              })}
+                            </div>
                             <FilterOptions
                               single
                               options={[
@@ -883,7 +944,7 @@ export default function DashboardClient({
                     <tbody className="divide-y divide-[#dce2e8] text-[13px] tabular-nums">
                       {pagedAdv.length === 0 && (
                         <tr>
-                          <td colSpan={9} className="py-12 px-4 text-center text-[#526275]">
+                          <td colSpan={10} className="py-12 px-4 text-center text-[#526275]">
                             {!advQ.trim() && !advColumnFiltered && advSummary.uncleared === 0 && (advState === "uncleared" || advState === "overdue")
                               ? "ยังไม่มีรายการที่ยังไม่เคลียร์ในระบบ — อัปโหลด Advance Report ที่ออกแบบรวมทุกสถานะ เพื่อให้รายการเหล่านี้ขึ้น"
                               : "ไม่พบรายการที่ตรงกับเงื่อนไข"}
@@ -942,6 +1003,9 @@ export default function DashboardClient({
                             </td>
                             <td className="py-3 px-3 num text-[#526275] whitespace-nowrap">
                               {fmtDate(r.advDate)}
+                            </td>
+                            <td className="py-3 px-3 text-right font-semibold text-[#102238] whitespace-nowrap">
+                              {fmtMoney(r.amount)}
                             </td>
                             <td className="py-3 px-3 font-mono text-xs text-[#102238] whitespace-nowrap">
                               <div className="font-semibold">{r.clearNo}</div>
