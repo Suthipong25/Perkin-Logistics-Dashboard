@@ -235,9 +235,9 @@ export default function JobsTable({
     };
   }, [customerDropdownOpen, csDropdownOpen]);
 
-  // แถบรอบเดือน: "all" = ทุกเดือน, อื่น ๆ = เลือกทีละเดือน
+  // แถบรอบเดือน: เลือกได้ทีละเดือน (ไม่มีตัวเลือกทุกเดือน)
   const selectMonth = (key: string) => {
-    setSelectedMonths(key === "all" ? [] : [key]);
+    setSelectedMonths([key]);
     setPageNum(1);
   };
 
@@ -366,12 +366,9 @@ export default function JobsTable({
     }
     return counts;
   }, [jobs]);
-  const activeMonth = selectedMonths[0] ?? "all";
-  const activeMonthLabel =
-    activeMonth === "all"
-      ? "ทั้งหมด 12 เดือน"
-      : MONTH_FILTER_OPTIONS.find((m) => m.key === activeMonth)?.label || activeMonth;
-  const activeMonthTotal = activeMonth === "all" ? jobs.length : monthCounts.get(activeMonth) || 0;
+  const activeMonth = selectedMonths[0] ?? defaultMonth;
+  const activeMonthLabel = MONTH_FILTER_OPTIONS.find((m) => m.key === activeMonth)?.label || activeMonth;
+  const activeMonthTotal = monthCounts.get(activeMonth) || 0;
 
   /* ==========================================================================
    * 1.0 CUSTOMER / IMPORTER OPTIONS (MEMOIZED)
@@ -701,7 +698,7 @@ export default function JobsTable({
           <span>รอบเดือนปฏิบัติการ:</span>
         </div>
         <div className="flex flex-wrap items-center gap-1" role="group" aria-label="ตัวกรองรอบเดือนปฏิบัติการ">
-          {MONTH_FILTER_OPTIONS.map((opt) => {
+          {MONTH_FILTER_OPTIONS.filter((opt) => opt.key !== "all").map((opt) => {
             const active = activeMonth === opt.key;
             return (
               <button
@@ -740,7 +737,15 @@ export default function JobsTable({
         <DailyCompleteCard stats={dayStats} today={today} selectedDay={completedDay} onSelectDay={selectCompletedDay} />
       }
     />
-    <DailyCompletePanel stats={dayStats} today={today} selectedDay={completedDay} onSelectDay={selectCompletedDay} />
+    <DailyCompletePanel
+      stats={dayStats}
+      today={today}
+      selectedDay={completedDay}
+      onSelectDay={selectCompletedDay}
+      month={activeMonth}
+      onMonthChange={selectMonth}
+      minMonth={MONTH_FILTER_OPTIONS.find((m) => m.key !== "all")?.key}
+    />
     <section className="bg-white rounded-[12px] border border-[#dce2e8] shadow-xs">
       {/* --------------------------------------------------------------------
        * TOOLBAR: ค้นหา, กรองบริการ, กรองเดือน, กรองสถานะ, และกรองงานเกินกำหนด

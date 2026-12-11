@@ -136,14 +136,21 @@ export function DailyCompletePanel({
   today,
   selectedDay,
   onSelectDay,
+  month,
+  onMonthChange,
+  minMonth,
 }: {
   stats: Map<string, DayStat>;
   today: string;
   selectedDay: string | null;
   onSelectDay: (day: string | null) => void;
+  /** เดือนที่แสดง (YYYY-MM) — ควบคุมจากภายนอก เพื่อให้ตรงกับแถบเดือนและการ์ดด้านบน */
+  month: string;
+  onMonthChange: (month: string) => void;
+  /** เดือนแรกสุดที่เลื่อนย้อนไปได้ (YYYY-MM) */
+  minMonth?: string;
 }) {
   const [open, setOpen] = useState(true);
-  const [month, setMonth] = useState(today.slice(0, 7));
 
   useEffect(() => {
     if (localStorage.getItem(OPEN_KEY) === "0") setOpen(false);
@@ -158,9 +165,10 @@ export function DailyCompletePanel({
   const shiftMonth = (delta: number) => {
     const [y, m] = month.split("-").map(Number);
     const d = new Date(Date.UTC(y, m - 1 + delta, 1));
-    setMonth(d.toISOString().slice(0, 7));
+    onMonthChange(d.toISOString().slice(0, 7));
   };
-  const isCurrentMonth = month === today.slice(0, 7);
+  const isCurrentMonth = month >= today.slice(0, 7);
+  const isFirstMonth = Boolean(minMonth) && month <= minMonth!;
 
   const rows = useMemo(() => {
     const [y, m] = month.split("-").map(Number);
@@ -193,8 +201,9 @@ export function DailyCompletePanel({
               <button
                 type="button"
                 onClick={() => shiftMonth(-1)}
+                disabled={isFirstMonth}
                 aria-label="เดือนก่อนหน้า"
-                className="h-7 w-7 inline-flex items-center justify-center rounded-md border border-slate-200 hover:bg-slate-50 cursor-pointer"
+                className="h-7 w-7 inline-flex items-center justify-center rounded-md border border-slate-200 hover:bg-slate-50 cursor-pointer disabled:opacity-40 disabled:cursor-default"
               >
                 <ChevronLeft className="w-3.5 h-3.5" />
               </button>
@@ -226,17 +235,16 @@ export function DailyCompletePanel({
 
       {open && (
         <>
-          <div className="grid grid-cols-[110px_70px_minmax(0,1fr)_90px] gap-3 px-4 py-2 bg-[#f8fafc] border-y border-[#dce2e8] text-[11px] font-semibold text-slate-500">
+          <div className="grid grid-cols-[110px_70px_minmax(0,1fr)] gap-3 px-4 py-2 bg-[#f8fafc] border-y border-[#dce2e8] text-[11px] font-semibold text-slate-500">
             <span>วันที่</span>
             <span>ปิดงาน</span>
             <span>แยกตามบริการ</span>
-            <span className="text-right">สะสมเดือน</span>
           </div>
           {rows.length === 0 ? (
             <div className="px-4 py-6 text-center text-xs text-slate-500">ยังไม่มีงานที่ปิดในเดือนนี้</div>
           ) : (
             <ul className="max-h-[260px] overflow-y-auto divide-y divide-slate-100">
-              {rows.map(({ day, stat, cum }) => {
+              {rows.map(({ day, stat }) => {
                 const isSel = day === selectedDay;
                 const allEstimated = stat.total > 0 && stat.estimated === stat.total;
                 return (
@@ -245,7 +253,7 @@ export function DailyCompletePanel({
                       type="button"
                       onClick={() => onSelectDay(isSel ? null : day)}
                       aria-pressed={isSel}
-                      className={`w-full grid grid-cols-[110px_70px_minmax(0,1fr)_90px] gap-3 items-center px-4 py-2 text-left text-[13px] transition-colors cursor-pointer ${
+                      className={`w-full grid grid-cols-[110px_70px_minmax(0,1fr)] gap-3 items-center px-4 py-2 text-left text-[13px] transition-colors cursor-pointer ${
                         isSel ? "bg-emerald-50" : "hover:bg-slate-50"
                       }`}
                     >
@@ -266,7 +274,6 @@ export function DailyCompletePanel({
                           </span>
                         ))}
                       </span>
-                      <span className="text-right num text-slate-500">{fmtNum(cum)}</span>
                     </button>
                   </li>
                 );
