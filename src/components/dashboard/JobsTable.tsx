@@ -361,6 +361,24 @@ export default function JobsTable({
       .sort((a, b) => a.name.localeCompare(b.name, "th"));
   }, [jobs, serviceFilter]);
 
+  const filteredCustomerOptions = useMemo(() => {
+    const qNorm = customerSearch.replace(/\s+/g, " ").trim().toLowerCase();
+    if (!qNorm) return customerOptions;
+    return customerOptions.filter((c) =>
+      c.name.replace(/\s+/g, " ").toLowerCase().includes(qNorm)
+    );
+  }, [customerOptions, customerSearch]);
+
+  const allVisibleCustomersSelected =
+    filteredCustomerOptions.length > 0 &&
+    filteredCustomerOptions.every((c) => selectedCustomers.includes(c.name));
+
+  const selectAllVisibleCustomers = () => {
+    const visibleNames = filteredCustomerOptions.map((c) => c.name);
+    setSelectedCustomers((prev) => Array.from(new Set([...prev, ...visibleNames])));
+    setPageNum(1);
+  };
+
   // รายชื่อผู้ดูแลงาน CS พร้อมจำนวนงานตามเดือนและบริการที่เลือก
   const csOptions = useMemo(() => {
     const mSet = selectedMonths.length > 0 ? new Set(selectedMonths) : null;
@@ -784,33 +802,40 @@ export default function JobsTable({
                     className="w-full h-8 pl-8 pr-2.5 rounded-md border border-slate-200 bg-white text-xs text-slate-800 outline-none focus:border-[#0284c7]"
                   />
                 </div>
-                <div className="flex items-center justify-between px-1 text-[11px]">
-                  <span className="text-slate-500 font-medium">
+                <div className="flex items-center justify-between gap-2 px-1 text-[11px]">
+                  <span className="text-slate-500 font-medium tabular-nums">
                     เลือกได้หลายบริษัท ({selectedCustomers.length}/{customerOptions.length})
                   </span>
-                  {selectedCustomers.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedCustomers([]);
-                        setPageNum(1);
-                      }}
-                      className="text-[#0284c7] hover:underline font-semibold cursor-pointer"
-                    >
-                      ล้างทั้งหมด
-                    </button>
-                  )}
+                  <div className="flex items-center gap-2 shrink-0">
+                    {!allVisibleCustomersSelected && filteredCustomerOptions.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={selectAllVisibleCustomers}
+                        className="text-[#0284c7] hover:underline font-semibold cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0284c7]"
+                      >
+                        {customerSearch.trim()
+                          ? `เลือกทั้งหมด (${filteredCustomerOptions.length})`
+                          : "เลือกทั้งหมด"}
+                      </button>
+                    )}
+                    {selectedCustomers.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedCustomers([]);
+                          setPageNum(1);
+                        }}
+                        className="text-slate-500 hover:text-slate-800 hover:underline font-semibold cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#073766]"
+                      >
+                        ล้างทั้งหมด
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
 
               <div className="max-h-[280px] overflow-y-auto divide-y divide-slate-50 p-1" role="listbox" aria-multiselectable="true">
-                {customerOptions
-                  .filter((c) => {
-                    const qNorm = customerSearch.replace(/\s+/g, " ").trim().toLowerCase();
-                    if (!qNorm) return true;
-                    return c.name.replace(/\s+/g, " ").toLowerCase().includes(qNorm);
-                  })
-                  .map((c) => {
+                {filteredCustomerOptions.map((c) => {
                     const checked = selectedCustomers.includes(c.name);
                     return (
                       <button
@@ -922,22 +947,36 @@ export default function JobsTable({
 
           {csDropdownOpen && (
             <div className="absolute left-0 top-full mt-1.5 z-50 w-[290px] max-w-[90vw] rounded-lg border border-slate-200 bg-white shadow-xl overflow-hidden text-xs text-slate-700">
-              <div className="px-3 py-2 border-b border-slate-100 bg-slate-50/70 flex items-center justify-between text-[11px]">
-                <span className="text-slate-500 font-medium">
+              <div className="px-3 py-2 border-b border-slate-100 bg-slate-50/70 flex items-center justify-between gap-2 text-[11px]">
+                <span className="text-slate-500 font-medium tabular-nums">
                   แสดงงานตาม CS ({selectedCs.length}/{csOptions.length})
                 </span>
-                {selectedCs.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedCs([]);
-                      setPageNum(1);
-                    }}
-                    className="text-[#0284c7] hover:underline font-semibold cursor-pointer"
-                  >
-                    ล้างทั้งหมด
-                  </button>
-                )}
+                <div className="flex items-center gap-2 shrink-0">
+                  {selectedCs.length < csOptions.length && csOptions.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedCs(csOptions.map((o) => o.key));
+                        setPageNum(1);
+                      }}
+                      className="text-[#0284c7] hover:underline font-semibold cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0284c7]"
+                    >
+                      เลือกทั้งหมด
+                    </button>
+                  )}
+                  {selectedCs.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedCs([]);
+                        setPageNum(1);
+                      }}
+                      className="text-slate-500 hover:text-slate-800 hover:underline font-semibold cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#073766]"
+                    >
+                      ล้างทั้งหมด
+                    </button>
+                  )}
+                </div>
               </div>
               <FilterOptions
                 searchable
