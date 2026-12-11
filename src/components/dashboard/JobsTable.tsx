@@ -34,6 +34,7 @@ import {
   parseUpdateStatus,
   isExportJob,
   jobDeadline,
+  currentMonthKey,
 } from "@/lib/dashboard-helpers";
 import { Search, Layers, Plane, Ship, X, ChevronDown, Check } from "lucide-react";
 import { ShipmentKpiCards } from "./overview/ShipmentKpiCards";
@@ -185,9 +186,10 @@ export default function JobsTable({
   const [q, setQ] = useState("");
   // กรองตามบริการ ("all" หรือชื่อบริการ)
   const [serviceFilter, setServiceFilter] = useState<string>("all");
-  // กรองตามเดือนแบบ Checklist (เลือกได้หลายเดือน; ว่าง = ทุกเดือน)
+  // กรองตามเดือน — เลือกได้ทีละเดือน (ม.ค.–ธ.ค.) ค่าเริ่มต้น = เดือนปัจจุบัน ไม่แสดงรวมทุกเดือน
+  const defaultMonth = useMemo(() => currentMonthKey(), []);
   const [selectedMonths, setSelectedMonths] = useState<string[]>(() =>
-    monthFilter && monthFilter !== "all" ? [monthFilter] : []
+    monthFilter && monthFilter !== "all" ? [monthFilter] : [defaultMonth]
   );
   const [monthDropdownOpen, setMonthDropdownOpen] = useState(false);
   const monthDropdownRef = useRef<HTMLDivElement>(null);
@@ -205,9 +207,9 @@ export default function JobsTable({
 
   // ซิงก์เฉพาะเมื่อผู้ใช้เปลี่ยนเดือนจากแถบด้านบนของหน้า Overview
   useEffect(() => {
-    setSelectedMonths(monthFilter && monthFilter !== "all" ? [monthFilter] : []);
+    setSelectedMonths(monthFilter && monthFilter !== "all" ? [monthFilter] : [defaultMonth]);
     setPageNum(1);
-  }, [monthFilter]);
+  }, [monthFilter, defaultMonth]);
 
   // ปิดเมนู Checklist เมื่อคลิกด้านนอกหรือกดปุ่ม Escape (รวมศูนย์ใน Effect เดียว)
   useEffect(() => {
@@ -240,9 +242,8 @@ export default function JobsTable({
   }, [monthDropdownOpen, customerDropdownOpen, csDropdownOpen]);
 
   const toggleMonth = (key: string) => {
-    setSelectedMonths((prev) =>
-      prev.includes(key) ? prev.filter((m) => m !== key) : [...prev, key]
-    );
+    setSelectedMonths([key]);
+    setMonthDropdownOpen(false);
     setPageNum(1);
   };
 
@@ -319,7 +320,7 @@ export default function JobsTable({
     Boolean(q.trim()) ||
     Boolean(jobNoFilter.trim()) ||
     serviceFilter !== "all" ||
-    selectedMonths.length > 0 ||
+    (selectedMonths.length > 0 && selectedMonths.join() !== defaultMonth) ||
     selectedCustomers.length > 0 ||
     selectedCs.length > 0 ||
     statusFilter !== "all" ||
@@ -337,7 +338,7 @@ export default function JobsTable({
     setQ("");
     setJobNoFilter("");
     setServiceFilter("all");
-    setSelectedMonths([]);
+    setSelectedMonths([defaultMonth]);
     setMonthFilter("all");
     setSelectedCustomers([]);
     setSelectedCs([]);
@@ -549,8 +550,8 @@ export default function JobsTable({
       list = list.filter((j) => completedMap.get(String(j.id || ""))?.date === completedDay);
     }
 
-    // 2.1 กรองตามเดือน (รองรับหลายเดือนแบบ Checklist)
-    if (!completedDay && selectedMonths.length > 0) {
+    // 2.1 กรองตามเดือน — ข้ามเมื่อค้นหาเลขงาน/ข้อความ เพื่อให้หางานข้ามเดือนได้
+    if (!completedDay && !q.trim() && !jobNoFilter.trim() && selectedMonths.length > 0) {
       const mSet = new Set(selectedMonths);
       list = list.filter((j) => mSet.has(getJobMonth(j) || ""));
     }
@@ -772,7 +773,7 @@ export default function JobsTable({
             onClick={() => setMonthDropdownOpen((v) => !v)}
             aria-expanded={monthDropdownOpen}
             aria-haspopup="listbox"
-            aria-label="กรองตามเดือน (เลือกได้หลายเดือน)"
+            aria-label="เลือกเดือน"
             className={`h-9 px-3 rounded-lg border text-xs font-semibold outline-none inline-flex items-center justify-between gap-2 transition-colors cursor-pointer ${
               selectedMonths.length > 0
                 ? "border-[#0284c7] bg-[#f0f9ff] text-[#0369a1] ring-1 ring-[#0284c7]"
@@ -780,13 +781,7 @@ export default function JobsTable({
             }`}
           >
             <span className="truncate max-w-[180px]">
-              {selectedMonths.length === 0
-                ? "ทุกเดือน (All 12 Months)"
-                : selectedMonths.length <= 2
-                ? selectedMonths
-                    .map((k) => MONTH_FILTER_OPTIONS.find((m) => m.key === k)?.label || k)
-                    .join(", ")
-                : `เลือกแล้ว ${selectedMonths.length} เดือน`}
+              {MONTH_FILTER_OPTIONS.find((m) => m.key === selectedMonths[0])?.label || "เลือกเดือน"}
             </span>
             <ChevronDown
               className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ${
@@ -798,28 +793,12 @@ export default function JobsTable({
           {monthDropdownOpen && (
             <div className="absolute left-0 top-full mt-1.5 z-50 w-[300px] max-w-[90vw] rounded-lg border border-slate-200 bg-white shadow-xl overflow-hidden">
               <div className="px-3 py-2 border-b border-slate-100 bg-slate-50/70 flex items-center justify-between text-[11px]">
-                <span className="text-slate-500 font-medium">
-                  เลือกได้หลายเดือน ({selectedMonths.length}/{monthOptions.length})
-                </span>
-                {selectedMonths.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedMonths([]);
-                      setMonthFilter("all");
-                      setPageNum(1);
-                    }}
-                    className="text-[#0284c7] hover:underline font-semibold cursor-pointer"
-                  >
-                    ทุกเดือน
-                  </button>
-                )}
+                <span className="text-slate-500 font-medium">เลือกเดือน (ทีละเดือน)</span>
               </div>
 
               <div
                 className="grid grid-cols-2 gap-1 p-2"
                 role="listbox"
-                aria-multiselectable="true"
               >
                 {monthOptions.map((m) => {
                   const checked = selectedMonths.includes(m.key);

@@ -103,6 +103,13 @@ export function pct(a: number, b: number): number {
   return b ? Math.round((a / b) * 1000) / 10 : 0;
 }
 
+/** เดือนปัจจุบัน (เวลาไทย) เป็น YYYY-MM — ถ้าอยู่นอกช่วงตัวเลือก ใช้เดือนสุดท้ายที่มีในตัวเลือก */
+export function currentMonthKey(): string {
+  const key = new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 7);
+  const keys = MONTH_FILTER_OPTIONS.map((m) => m.key).filter((k) => k !== "all");
+  return keys.includes(key) ? key : keys[keys.length - 1];
+}
+
 /* ============================================================================
  * 3. BUSINESS LOGIC & CLASSIFICATION HELPERS
  * ลอจิกการจัดกลุ่มข้อมูลชิปเมนต์และกระบวนการทำงาน
@@ -136,6 +143,47 @@ export function withJoinDeadlines(jobs: JobRecord[], sources: JobRecord[] = jobs
     if (!src) return j;
     return exp ? { ...j, etd: src.etd || j.etd } : { ...j, eta: src.eta || j.eta };
   });
+}
+
+/**
+ * งาน SH… ที่ยังไม่มีความคืบหน้าของตัวเอง (สถานะ default = Job Control) แต่งาน Join ยังเป็น Booking Request
+ * ในรายงานใดรายงานหนึ่ง (BOOKING LIST REPORT ของชิปปิ้ง หรือ Freight) → แสดงเป็น Job Booking Request
+ * `sources` = งานในทะเบียน (รวมแถว SI… จากรายงาน Booking ที่ถูกตัดออกจากทะเบียน) — ถ้ามีแถวใดของเลขนั้นเลยขั้น Booking แล้ว จะไม่ยืม
+ * `fallback` = งาน Freight ใช้เมื่อไม่มีแถวของเลขนั้นใน `sources`
+ */
+export function withJoinBookingStatus(jobs: JobRecord[], sources: JobRecord[] = jobs, fallback: JobRecord[] = []): JobRecord[] {
+  const booking = new Map<string, JobRecord>();
+  const advanced = new Set<string>();
+  const seen = new Set<string>();
+  const scan = (list: JobRecord[], isFallback: boolean) => {
+    for (const s of list) {
+      const k = String(s.jobNo || "").trim().toUpperCase();
+      if (!k || s.service === "Transport" || (isFallback && seen.has(k))) continue;
+      if (!isFallback) seen.add(k);
+      const stage = classifyJob(s);
+      if (stage === "Booking") { if (!booking.has(k)) booking.set(k, s); }
+      else if (stage !== "Cancelled") advanced.add(k);
+    }
+  };
+  scan(sources, false);
+  scan(fallback, true);
+  advanced.forEach((k) => booking.delete(k));
+  if (!booking.size) return jobs;
+  return jobs.map((j) => {
+    if (!j.joinNo || j.service === "Transport") return j;
+    const src = booking.get(j.joinNo.trim().toUpperCase());
+    if (!src || classifyJob(j) !== "Control" || hasOwnProgress(j)) return j;
+    return { ...j, status: "Booking", statusDetail: "Job Booking Request", statusRaw: src.statusRaw || "Job Booking Request" };
+  });
+}
+
+/** งานมีหลักฐานความคืบหน้าของตัวเองหรือไม่ (ใบขน / ร่างใบขน / ปล่อยของ / เลขใบขน / สถานะศุลกากร) */
+function hasOwnProgress(j: JobRecord): boolean {
+  const r = j as JobRecord & { customsStatus?: string | null; updateStatus?: string | null; declarationNo?: string | null };
+  return Boolean(
+    j.draftCustoms || j.customsFiled || j.doReleased || j.cleared ||
+    r.customsStatus || r.updateStatus || r.declarationNo,
+  );
 }
 
 const SHEET_MONTH_MAP: Record<string, string> = {

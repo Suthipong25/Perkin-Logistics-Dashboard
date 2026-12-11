@@ -29,7 +29,7 @@ import {
   QualityAlertsReport,
   SnapshotManifestEntry,
 } from "@/types/dashboard";
-import { fmtNum, fmtDate, withJoinDeadlines } from "@/lib/dashboard-helpers";
+import { fmtNum, fmtDate, withJoinDeadlines, withJoinBookingStatus } from "@/lib/dashboard-helpers";
 import { PAGE_KEYS, type PageKey as AppPageKey } from "@/lib/permissions";
 
 const fmtMoney = (n: number | null | undefined) =>
@@ -57,7 +57,7 @@ import ColumnFilter, {
   NO_RANGE,
 } from "./dashboard/ColumnFilter";
 import { withAdvanceState } from "@/lib/advance-parser";
-import { mergeFreightIntoJobs, withoutFreightJobs, type FreightDataset } from "@/lib/freight-parser";
+import { freightToJobRecord, mergeFreightIntoJobs, withoutFreightJobs, type FreightDataset } from "@/lib/freight-parser";
 
 import {
   LayoutDashboard,
@@ -274,12 +274,17 @@ export default function DashboardClient({
 
   // ค้นหา Job Record ที่กำลังเลือกเปิดดูใน Drawer + ดัชนี O(1) สำหรับหน้า Advances
   // หน้าภาพรวม: หมวด Freight ใช้งาน AIR/OCEAN จากแท็บ AIR/OCEAN FREIGHT (ไม่นับเลขงานซ้ำ)
-  const overviewJobs = useMemo(() => mergeFreightIntoJobs(jobs, freight.records), [jobs, freight]);
+  // งาน SH… ที่ Join กับงานที่ยังเป็น Job Booking Request (รายงาน Booking ของชิปปิ้ง) → แสดงเป็น Booking Request
+  const statusJobs = useMemo(
+    () => withJoinBookingStatus(jobs, jobs, freight.records.map(freightToJobRecord)),
+    [jobs, freight]
+  );
+  const overviewJobs = useMemo(() => mergeFreightIntoJobs(statusJobs, freight.records), [statusJobs, freight]);
   // ทะเบียนชิปเมนต์: ไม่แสดงงาน Freight (SI/SE/AI/AE) — ดูได้ในแท็บ AIR/OCEAN FREIGHT
   // แต่ยังยืม ETA/ETD จากงาน Join (รวม Freight) เหมือนหน้าภาพรวม เพื่อให้นับงานเลยกำหนดตรงกัน
   const shipmentJobs = useMemo(
-    () => withJoinDeadlines(withoutFreightJobs(jobs), overviewJobs),
-    [jobs, overviewJobs]
+    () => withJoinDeadlines(withoutFreightJobs(statusJobs), overviewJobs),
+    [statusJobs, overviewJobs]
   );
 
   const sameNoJobs = useMemo(
