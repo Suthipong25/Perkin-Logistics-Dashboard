@@ -37,7 +37,9 @@ import {
   withJoinDeadlines,
 } from "@/lib/dashboard-helpers";
 import TrendChart, { SERIES_LIST } from "./TrendChart";
-import { FREIGHT_ROW_PREFIX } from "@/lib/freight-parser";
+import { FREIGHT_ROW_PREFIX, withoutFreightJobs } from "@/lib/freight-parser";
+import { DailyCompleteCard } from "./overview/DailyComplete";
+import { buildDayStats, useCompletedMap } from "./overview/useDailyComplete";
 
 // งาน Freight (AIR/OCEAN) ติดตามในแท็บของตัวเอง ไม่นำมาแสดงในคิวงานค้างของทะเบียนชิปเมนต์
 const isFreightRow = (j: JobRecord) => (j.id || "").startsWith(FREIGHT_ROW_PREFIX);
@@ -71,6 +73,8 @@ export interface OverviewViewProps {
   onSelectJobNo: (jobNo: string, id?: string) => void;
   /** ฟังก์ชันนำทางไปยังตารางงานทั้งหมด (สามารถส่ง overdueOnly = true ได้) */
   onNavigateJobs: (overdueOnly?: boolean) => void;
+  /** ไปหน้าทะเบียนชิปเมนต์ พร้อมกรองเฉพาะงานที่ปิดในวันที่เลือก (YYYY-MM-DD) */
+  onNavigateCompletedDay: (day: string) => void;
 }
 
 export default function OverviewView({
@@ -80,7 +84,13 @@ export default function OverviewView({
   setMonthFilter,
   onSelectJobNo,
   onNavigateJobs,
+  onNavigateCompletedDay,
 }: OverviewViewProps) {
+  // การ์ด "ปิดงานวันนี้": นับชุดงานเดียวกับทะเบียนชิปเมนต์ (ไม่รวมงาน Freight) และไม่ขึ้นกับตัวกรองเดือน
+  const shipmentJobs = useMemo(() => withoutFreightJobs(jobs), [jobs]);
+  const { completedMap, today } = useCompletedMap(shipmentJobs);
+  const dayStats = useMemo(() => buildDayStats(shipmentJobs, completedMap), [shipmentJobs, completedMap]);
+
   /* ==========================================================================
    * 1. COMPUTED STATISTICS (MEMOIZED)
    * คำนวณสรุปสถิติ KPI ตามเงื่อนไขเดือนที่เลือก เพื่อให้ Dashboard อัปเดตทันที
@@ -513,7 +523,19 @@ export default function OverviewView({
       </div>
 
       {/* SECTION 2: OPERATIONAL METRIC STRIP (ศูนย์ควบคุมชิปเมนต์ 4 เสาหลัก) */}
-      <OverviewKpiCards stats={stats} onNavigateJobs={onNavigateJobs} />
+      <OverviewKpiCards
+        stats={stats}
+        onNavigateJobs={onNavigateJobs}
+        extra={
+          <DailyCompleteCard
+            stats={dayStats}
+            today={today}
+            selectedDay={null}
+            onSelectDay={(day) => onNavigateCompletedDay(day ?? today)}
+            hint="ชี้แท่งเพื่อดูรายวัน · คลิกเพื่อดูงานในทะเบียนชิปเมนต์"
+          />
+        }
+      />
 
       {/* SECTION 3: SERVICE BREAKDOWN (สัดส่วน 6 บริการหลัก: Bars vs Matrix) */}
       <ServiceBreakdown monthFilter={monthFilter} stats={stats} />

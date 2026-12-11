@@ -236,6 +236,8 @@ export default function DashboardClient({
 
   // ตัวเลือกส่งต่อการกรองเฉพาะงานเกินกำหนดจากหน้า Overview ไปยัง Jobs Table
   const [jobsOverdueOnly, setJobsOverdueOnly] = useState<boolean>(false);
+  // วันที่ปิดงาน (YYYY-MM-DD) ที่เลือกจากการ์ด "ปิดงานวันนี้" ในหน้าภาพรวม → กรองตารางทะเบียนชิปเมนต์
+  const [jobsCompletedDay, setJobsCompletedDay] = useState<string | null>(null);
 
   // รหัสงานที่เปิดใน Drawer (null หากปิด Drawer)
   const [selectedJobNo, setSelectedJobNo] = useState<string | null>(
@@ -536,6 +538,7 @@ export default function DashboardClient({
                   key={item.id}
                   onClick={() => {
                     setPage(item.id as PageKey);
+                    setJobsCompletedDay(null);
                     setFreightQuery("");
                     setSidebarOpen(false);
                   }}
@@ -675,6 +678,12 @@ export default function DashboardClient({
                 onSelectJobNo={openJob}
                 onNavigateJobs={(overdueOnly) => {
                   setJobsOverdueOnly(Boolean(overdueOnly));
+                  setJobsCompletedDay(null);
+                  setPage("jobs");
+                }}
+                onNavigateCompletedDay={(day) => {
+                  setJobsOverdueOnly(false);
+                  setJobsCompletedDay(day);
                   setPage("jobs");
                 }}
               />
@@ -688,6 +697,7 @@ export default function DashboardClient({
                 setMonthFilter={setMonthFilter}
                 onSelectJobNo={openJob}
                 initialOverdueOnly={jobsOverdueOnly}
+                initialCompletedDay={jobsCompletedDay}
                 highlightedJobNo={highlightedJobNo}
               />
             )}

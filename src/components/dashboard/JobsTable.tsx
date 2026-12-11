@@ -38,16 +38,9 @@ import {
 } from "@/lib/dashboard-helpers";
 import { Search, Layers, Plane, Ship, X, ChevronDown, Check, Calendar } from "lucide-react";
 import { ShipmentKpiCards, isKpiShipment } from "./overview/ShipmentKpiCards";
-import { DailyCompleteCard, DailyCompletePanel, DayStat } from "./overview/DailyComplete";
-import {
-  buildCompletedLog,
-  completedDateOf,
-  CompletedInfo,
-  fmtDayShort,
-  isShipmentJob,
-  StageLogItem,
-  todayBangkok,
-} from "@/lib/completion";
+import { DailyCompleteCard, DailyCompletePanel } from "./overview/DailyComplete";
+import { buildDayStats, useCompletedMap } from "./overview/useDailyComplete";
+import { fmtDayShort } from "@/lib/completion";
 import ColumnFilter, { countOptions, FilterOptions, FilterText } from "./ColumnFilter";
 
 /**
@@ -114,6 +107,8 @@ export interface JobsTableProps {
   initialOverdueOnly?: boolean;
   /** ตัวกรองขั้นตอนศุลกากรเริ่มต้น ("all" | "0109" | "0209" | "0309" | "0409") */
   initialCustomsFilter?: string;
+  /** กรองเฉพาะงานที่ปิดในวันนี้ (YYYY-MM-DD) ตั้งแต่เริ่มต้น — มาจากการ์ด "ปิดงานวันนี้" ในหน้าภาพรวม */
+  initialCompletedDay?: string | null;
   /** รหัสงานที่เพิ่งได้รับการแก้ไขหรืออัปเดต (เพื่อแสดง Flash Highlight) */
   highlightedJobNo?: string | null;
 }
@@ -177,6 +172,7 @@ export default function JobsTable({
   onSelectJobNo,
   initialOverdueOnly = false,
   initialCustomsFilter = "all",
+  initialCompletedDay = null,
   highlightedJobNo = null,
 }: JobsTableProps) {
   /* ==========================================================================
@@ -271,34 +267,10 @@ export default function JobsTable({
   const [pageNum, setPageNum] = useState(1);
 
   // กรองเฉพาะงานที่ปิด (Job Complete) ในวันที่เลือก (YYYY-MM-DD) จากการ์ด/แผงรายวัน
-  const [completedDay, setCompletedDay] = useState<string | null>(null);
-  const [stageLog, setStageLog] = useState<StageLogItem[]>([]);
-  const [today, setToday] = useState(() => todayBangkok());
-  useEffect(() => {
-    let alive = true;
-    setToday(todayBangkok());
-    fetch("/api/stage-log", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (alive && Array.isArray(d?.entries)) setStageLog(d.entries);
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [jobs]);
-
+  // ค่าเริ่มต้นมาจากการคลิกการ์ด "ปิดงานวันนี้" ในหน้าภาพรวม
+  const [completedDay, setCompletedDay] = useState<string | null>(initialCompletedDay);
   // id งาน → วันที่ปิดงาน (เฉพาะงาน Shipment ที่สถานะ Completed)
-  const completedMap = useMemo(() => {
-    const log = buildCompletedLog(stageLog);
-    const map = new Map<string, CompletedInfo>();
-    for (const j of jobs) {
-      if (!isShipmentJob(j)) continue;
-      const info = completedDateOf(j, log);
-      if (info) map.set(String(j.id || ""), info);
-    }
-    return map;
-  }, [jobs, stageLog]);
+  const { completedMap, today } = useCompletedMap(jobs);
 
   const selectCompletedDay = (day: string | null) => {
     setCompletedDay(day);
@@ -504,30 +476,19 @@ export default function JobsTable({
    * 1.2 JOB COMPLETE รายวัน — งาน Shipment ตามตัวกรองบริการ / ลูกค้า / CS
    * ========================================================================== */
   const dayStats = useMemo(() => {
-    const codeOf = new Map<string, string>(SERVICES.map((s) => [s.key.toUpperCase(), s.code]));
     const custSet = selectedCustomers.length
       ? new Set(selectedCustomers.map((c) => normalizeTraderName(c).toLowerCase()).filter(Boolean))
       : null;
     const csSet = selectedCs.length ? new Set(selectedCs) : null;
-    const out = new Map<string, DayStat>();
-    for (const j of jobs) {
-      const info = completedMap.get(String(j.id || ""));
-      if (!info) continue;
-      if (serviceFilter !== "all" && j.service !== serviceFilter) continue;
+    return buildDayStats(jobs, completedMap, (j) => {
+      if (serviceFilter !== "all" && j.service !== serviceFilter) return false;
       if (custSet) {
         const c1 = normalizeTraderName(j.consignee).toLowerCase();
         const c2 = normalizeTraderName(j.customer).toLowerCase();
-        if (!custSet.has(c1) && !custSet.has(c2)) continue;
+        if (!custSet.has(c1) && !custSet.has(c2)) return false;
       }
-      if (csSet && !matchesCsSet(j, csSet)) continue;
-      const st = out.get(info.date) ?? { total: 0, byService: {}, estimated: 0 };
-      st.total += 1;
-      if (info.estimated) st.estimated += 1;
-      const code = codeOf.get((j.service || "").toUpperCase()) || j.service || "อื่นๆ";
-      st.byService[code] = (st.byService[code] || 0) + 1;
-      out.set(info.date, st);
-    }
-    return out;
+      return !csSet || matchesCsSet(j, csSet);
+    });
   }, [jobs, completedMap, serviceFilter, selectedCustomers, selectedCs]);
 
   /* ==========================================================================
