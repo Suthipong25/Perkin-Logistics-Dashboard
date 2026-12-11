@@ -34,6 +34,7 @@ import {
   tripDay,
   isExportJob,
   isValidIso,
+  withJoinDeadlines,
 } from "@/lib/dashboard-helpers";
 import TrendChart, { SERIES_LIST } from "./TrendChart";
 import { FREIGHT_ROW_PREFIX } from "@/lib/freight-parser";
@@ -85,18 +86,7 @@ export default function OverviewView({
    * คำนวณสรุปสถิติ KPI ตามเงื่อนไขเดือนที่เลือก เพื่อให้ Dashboard อัปเดตทันที
    * ========================================================================== */
   // งาน SH ที่ไม่มี ETA/ETD ของตัวเอง → ยืมจากงาน Join (เช่น SH… Join SI…)
-  const jobsWithDeadline = useMemo(() => {
-    const byNo = new Map<string, JobRecord>();
-    for (const j of jobs) if (j.jobNo && j.service !== "Transport") byNo.set(j.jobNo.trim().toUpperCase(), j);
-    return jobs.map((j) => {
-      if (!j.joinNo || j.service === "Transport") return j;
-      const exp = isExportJob(j);
-      if (exp ? isValidIso(j.etd) : isValidIso(j.eta)) return j;
-      const src = byNo.get(j.joinNo.trim().toUpperCase());
-      if (!src) return j;
-      return exp ? { ...j, etd: src.etd || j.etd } : { ...j, eta: src.eta || j.eta };
-    });
-  }, [jobs]);
+  const jobsWithDeadline = useMemo(() => withJoinDeadlines(jobs), [jobs]);
 
   const stats = useMemo(() => {
     const jobs = jobsWithDeadline;

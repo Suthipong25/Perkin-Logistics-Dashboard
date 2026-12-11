@@ -36,6 +36,7 @@ import {
   jobDeadline,
 } from "@/lib/dashboard-helpers";
 import { Search, Layers, Plane, Ship, X, ChevronDown, Check } from "lucide-react";
+import { ShipmentKpiCards } from "./overview/ShipmentKpiCards";
 import ColumnFilter, { countOptions, FilterOptions, FilterText } from "./ColumnFilter";
 
 /**
@@ -591,6 +592,8 @@ export default function JobsTable({
    * 3. RENDER UI
    * ========================================================================== */
   return (
+    <div className="space-y-6">
+    <ShipmentKpiCards jobs={jobs} months={selectedMonths} onShowOverdue={() => setOverdueOnly(true)} />
     <section className="bg-white rounded-[12px] border border-[#dce2e8] shadow-xs">
       {/* --------------------------------------------------------------------
        * TOOLBAR: ค้นหา, กรองบริการ, กรองเดือน, กรองสถานะ, และกรองงานเกินกำหนด
@@ -1475,5 +1478,6 @@ export default function JobsTable({
         </div>
       </div>
     </section>
+    </div>
   );
 }
