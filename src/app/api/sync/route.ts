@@ -1,4 +1,7 @@
 import { NextResponse } from "next/server";
+import { cookies } from "next/headers";
+import { SESSION_COOKIE, verifySession } from "@/lib/auth-session";
+import { hasFullAccess } from "@/lib/permissions";
 import { execFile } from "child_process";
 import { promisify } from "util";
 import fs from "fs";
@@ -47,20 +50,34 @@ export async function POST() {
     const transport =
       pgTransport && pgTransport.length > 0 ? pgTransport : getTransport();
 
+    const advances = pgAdvances && pgAdvances.length > 0 ? pgAdvances : ADVANCE_ROWS;
+    // ผู้ใช้สิทธิ์จำกัด (เช่น CSPerkin) ได้เฉพาะงานชิปเมนต์และเงินทดรองจ่าย
+    const full = hasFullAccess(await verifySession(cookies().get(SESSION_COOKIE)?.value));
+    const payload = full
+      ? {
+          ok: true,
+          source: "Local Master Database",
+          totalJobs: jobs.length,
+          totalTransport: transport.length,
+          jobs,
+          transport,
+          quality: getQuality(),
+          qualityAlerts: getQualityAlerts(),
+          snapshots: getSnapshots(),
+          advances,
+          timestamp: new Date().toISOString(),
+        }
+      : {
+          ok: true,
+          source: "Local Master Database",
+          totalJobs: jobs.length,
+          jobs,
+          advances,
+          timestamp: new Date().toISOString(),
+        };
+
     return NextResponse.json(
-      {
-        ok: true,
-        source: "Local Master Database",
-        totalJobs: jobs.length,
-        totalTransport: transport.length,
-        jobs,
-        transport,
-        quality: getQuality(),
-        qualityAlerts: getQualityAlerts(),
-        snapshots: getSnapshots(),
-        advances: pgAdvances && pgAdvances.length > 0 ? pgAdvances : ADVANCE_ROWS,
-        timestamp: new Date().toISOString(),
-      },
+      payload,
       {
         headers: {
           "Cache-Control":

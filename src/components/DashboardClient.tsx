@@ -30,6 +30,7 @@ import {
   SnapshotManifestEntry,
 } from "@/types/dashboard";
 import { fmtNum, fmtDate } from "@/lib/dashboard-helpers";
+import { PAGE_KEYS, type PageKey as AppPageKey } from "@/lib/permissions";
 
 const fmtMoney = (n: number | null | undefined) =>
   new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(n || 0));
@@ -91,17 +92,7 @@ const NO_ADV_FILTER = {
 /* ============================================================================
  * 1. TYPES & PAGE METADATA CONFIGURATION
  * ============================================================================ */
-type PageKey =
-  | "overview"
-  | "jobs"
-  | "transport"
-  | "advances"
-  | "freight"
-  | "companies"
-  | "soa"
-  | "upload"
-  | "safety"
-  | "activity";
+type PageKey = AppPageKey;
 
 const PAGE_META: Record<PageKey, { title: string; sub: string }> = {
   overview: {
@@ -173,6 +164,8 @@ interface DashboardClientProps {
   dbUnavailable?: boolean;
   /** User ID ที่ login อยู่ */
   currentUser?: string;
+  /** หน้าที่ผู้ใช้นี้มีสิทธิ์เข้า (เมนูอื่นจะถูกซ่อน) */
+  allowedPages?: readonly PageKey[];
 }
 
 export default function DashboardClient({
@@ -189,12 +182,20 @@ export default function DashboardClient({
   initialEdit = false,
   dbUnavailable = false,
   currentUser = "",
+  allowedPages = PAGE_KEYS,
 }: DashboardClientProps) {
+  const canSee = (p: PageKey) => allowedPages.includes(p);
+  // มีสิทธิ์ครบทุกหน้า = ส่งออก Excel ทั้งระบบได้ (ไฟล์รวมข้อมูลทุกหน้า)
+  const fullAccess = PAGE_KEYS.every((p) => allowedPages.includes(p));
   /* ==========================================================================
    * 2. STATE MANAGEMENT (DATA STORES)
    * ========================================================================== */
   // หน้าปัจจุบันที่กำลังเปิด
-  const [page, setPage] = useState<PageKey>(initialPage);
+  const [page, setPageRaw] = useState<PageKey>(initialPage);
+  // ไม่ให้เปลี่ยนไปหน้าที่ไม่มีสิทธิ์ (ทางลัดจากหน้าอื่น ๆ)
+  const setPage = (p: PageKey) => {
+    if (allowedPages.includes(p)) setPageRaw(p);
+  };
 
   // ข้อมูลงาน ชิปเมนต์ เที่ยวรถ และเงินทดรองจ่าย
   const [jobs, setJobs] = useState<JobRecord[]>(initialJobs);
@@ -492,7 +493,9 @@ export default function DashboardClient({
                 icon: ShieldCheck,
               },
               { id: "activity", label: "ประวัติการใช้งาน", icon: History },
-            ].map((item) => {
+            ]
+              .filter((item) => canSee(item.id as PageKey))
+              .map((item) => {
               const Icon = item.icon;
               const active = page === item.id;
               return (
@@ -586,6 +589,7 @@ export default function DashboardClient({
             </button>
 
             {/* ส่งออกข้อมูลปัจจุบันของเว็บ (ไม่ใช่ไฟล์ Booking Report) */}
+            {fullAccess && (
             <a
               href="/api/export"
               download
@@ -596,8 +600,10 @@ export default function DashboardClient({
               <FileSpreadsheet className="w-4 h-4 text-[#0d7a5f]" />
               <span>ส่งออก Excel</span>
             </a>
+            )}
 
             {/* ทางลัดไปหน้าอัปโหลดไฟล์ FWD */}
+            {canSee("upload") && (
             <button
               type="button"
               onClick={() => setPage("upload")}
@@ -612,6 +618,7 @@ export default function DashboardClient({
               <UploadCloud className="w-4 h-4 text-[#f56a22]" />
               <span>อัปโหลด FWD</span>
             </button>
+            )}
           </div>
         </header>
 
