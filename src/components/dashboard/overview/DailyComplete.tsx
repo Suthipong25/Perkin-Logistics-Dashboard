@@ -24,11 +24,14 @@ export function DailyCompleteCard({
   today,
   selectedDay,
   onSelectDay,
+  hint = "ชี้แท่งเพื่อดูรายวัน · คลิกเพื่อกรองตาราง",
 }: {
   stats: Map<string, DayStat>;
   today: string;
   selectedDay: string | null;
   onSelectDay: (day: string | null) => void;
+  /** ข้อความใต้การ์ดเมื่อไม่ได้ชี้แท่ง (บอกว่าคลิกแล้วเกิดอะไร) */
+  hint?: string;
 }) {
   const [hover, setHover] = useState<string | null>(null);
 
@@ -49,14 +52,14 @@ export function DailyCompleteCard({
 
   const tip = hover
     ? `${fmtDayShort(hover)}: ปิด ${fmtNum(count(hover))} งาน`
-    : "ชี้แท่งเพื่อดูรายวัน · คลิกเพื่อกรองตาราง";
+    : hint;
 
   return (
     <div
       role="button"
       tabIndex={0}
       aria-pressed={active}
-      aria-label={`ปิดงานวันนี้ ${todayCount} งาน คลิกเพื่อกรองตารางเฉพาะงานที่ปิดวันนี้`}
+      aria-label={`ปิดงานวันนี้ ${todayCount} งาน · ${hint}`}
       onClick={() => onSelectDay(active ? null : today)}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
