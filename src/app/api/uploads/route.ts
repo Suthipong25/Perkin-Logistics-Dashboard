@@ -14,23 +14,10 @@
  * ============================================================================
  */
 import { NextRequest, NextResponse } from "next/server";
-import { getJobs, getTransport } from "@/lib/data-store";
-import {
-  fetchJobsFromPostgres,
-  fetchTransportFromPostgres,
-  upsertJobsToPostgres,
-  upsertTransportToPostgres,
-  getDbPool,
-} from "@/lib/db";
+import { isDbRequired, jobsRepository, transportRepository } from "@/server/repositories";
 import { parseUploadedExcelBuffer, stripModeSuffix } from "@/lib/excel-parser";
 import { JobRecord, TransportRecord } from "@/types/dashboard";
-import {
-  mergeStagingJobRows,
-  syncJobsToLocalMirror,
-  syncTransportToLocalMirror,
-  buildUpdatedJob,
-  buildNewJob,
-} from "@/lib/upload-sync-helpers";
+import { mergeStagingJobRows, buildUpdatedJob, buildNewJob } from "@/lib/upload-sync-helpers";
 import { AMBIGUOUS_NOTE, TEMPORARY_JOB_NOTE, buildJobIndex, isTemporaryJob, resolveByKeys } from "@/lib/job-match";
 import { tripStage } from "@/lib/dashboard-helpers";
 import { withActivityLog } from "@/lib/activity-log";
@@ -39,7 +26,6 @@ import { dataAccess } from "@/lib/permissions";
 
 export const dynamic = "force-dynamic";
 
-const IS_VERCEL = Boolean(process.env.VERCEL);
 const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
 const MAX_JSON_ITEMS = 10000;
 
@@ -53,18 +39,8 @@ function isValidTripItem(v: unknown): v is TransportRecord {
   return Boolean((typeof t.tripNo === "string" && t.tripNo.trim()) || (typeof t.transportNo === "string" && t.transportNo.trim()));
 }
 
-/** ถ้าอยู่บน Vercel หรือตั้งค่าฐานข้อมูลไว้ การบันทึกลง DB ล้มเหลว = บันทึกไม่สำเร็จ */
-const isDbRequired = () => IS_VERCEL || Boolean(getDbPool());
-
-async function getCurrentJobs(): Promise<JobRecord[]> {
-  const pg = await fetchJobsFromPostgres();
-  return pg && pg.length > 0 ? pg : getJobs();
-}
-
-async function getCurrentTransport(): Promise<TransportRecord[]> {
-  const pg = await fetchTransportFromPostgres();
-  return pg && pg.length > 0 ? pg : getTransport();
-}
+const getCurrentJobs = async (): Promise<JobRecord[]> => (await jobsRepository.list()).data;
+const getCurrentTransport = async (): Promise<TransportRecord[]> => (await transportRepository.list()).data;
 
 async function postHandler(req: NextRequest) {
   const auth = await requireApiAccess(req);
@@ -105,7 +81,7 @@ async function postHandler(req: NextRequest) {
 
         let pgJobsSuccess = true;
         if (deltaJobs.length > 0) {
-          const pgRes = await upsertJobsToPostgres(deltaJobs);
+          const pgRes = await jobsRepository.upsert(deltaJobs);
           pgJobsSuccess = pgRes.success;
           if (!pgRes.success && isDbRequired()) {
             console.error("[UPLOAD] smart_sync jobs failed:", pgRes.error);
@@ -117,7 +93,7 @@ async function postHandler(req: NextRequest) {
         }
 
         if (tripsToUpsert.length > 0) {
-          const pgTransRes = await upsertTransportToPostgres(tripsToUpsert);
+          const pgTransRes = await transportRepository.upsert(tripsToUpsert);
           if (!pgTransRes.success && isDbRequired()) {
             console.error("[UPLOAD] smart_sync transport failed:", pgTransRes.error);
             return NextResponse.json(
@@ -127,14 +103,8 @@ async function postHandler(req: NextRequest) {
           }
         }
 
-        if (!IS_VERCEL) {
-          try {
-            if (deltaJobs.length > 0) await syncJobsToLocalMirror(deltaJobs);
-            if (tripsToUpsert.length > 0) await syncTransportToLocalMirror(tripsToUpsert);
-          } catch (mirrorErr) {
-            console.warn("[UPLOAD] Local mirror sync warning:", mirrorErr);
-          }
-        }
+        if (deltaJobs.length > 0) await jobsRepository.mirrorToFile(deltaJobs);
+        if (tripsToUpsert.length > 0) await transportRepository.mirrorToFile(tripsToUpsert);
 
         const freshJobs = pgJobsSuccess ? await getCurrentJobs() : null;
         const freshTransport = may.transport ? await getCurrentTransport() : [];
@@ -165,7 +135,7 @@ async function postHandler(req: NextRequest) {
           return NextResponse.json({ ok: false, error: "รูปแบบรายการงานไม่ถูกต้อง" }, { status: 400 });
         }
 
-        const pgResult = await upsertJobsToPostgres(jobsToUpsert);
+        const pgResult = await jobsRepository.upsert(jobsToUpsert);
         if (!pgResult.success && isDbRequired()) {
           console.error("[UPLOAD] apply jobs failed:", pgResult.error);
           return NextResponse.json(
@@ -174,16 +144,10 @@ async function postHandler(req: NextRequest) {
           );
         }
 
-        if (!IS_VERCEL) {
-          try {
-            await syncJobsToLocalMirror(jobsToUpsert, {
-              fullReplace: Boolean(rawFull && !rawDelta),
-              createSnapshot: true,
-            });
-          } catch (localErr) {
-            console.warn("[UPLOAD] Local jobs mirror warning:", localErr);
-          }
-        }
+        await jobsRepository.mirrorToFile(jobsToUpsert, {
+          fullReplace: Boolean(rawFull && !rawDelta),
+          createSnapshot: true,
+        });
 
         const freshJobs = await getCurrentJobs();
         return NextResponse.json({
@@ -209,7 +173,7 @@ async function postHandler(req: NextRequest) {
           return NextResponse.json({ ok: false, error: "รูปแบบรายการเที่ยวรถไม่ถูกต้อง" }, { status: 400 });
         }
 
-        const pgResult = await upsertTransportToPostgres(tripsToUpsert);
+        const pgResult = await transportRepository.upsert(tripsToUpsert);
         if (!pgResult.success && isDbRequired()) {
           console.error("[UPLOAD] apply_transport failed:", pgResult.error);
           return NextResponse.json(
@@ -218,13 +182,7 @@ async function postHandler(req: NextRequest) {
           );
         }
 
-        if (!IS_VERCEL) {
-          try {
-            await syncTransportToLocalMirror(tripsToUpsert, { createSnapshot: true });
-          } catch (localErr) {
-            console.warn("[UPLOAD] Local transport mirror warning:", localErr);
-          }
-        }
+        await transportRepository.mirrorToFile(tripsToUpsert, { createSnapshot: true });
 
         const currentJobs = await getCurrentJobs();
         const currentTransport = await getCurrentTransport();
@@ -629,7 +587,7 @@ async function postHandler(req: NextRequest) {
           (t) => t.isNew || t.isDateChanged || t.isDriverChanged || (t as any).isPlateChanged
         );
 
-        const jobsResult = await upsertJobsToPostgres(actionableJobsToApply);
+        const jobsResult = await jobsRepository.upsert(actionableJobsToApply);
         if (!jobsResult.success && isDbRequired()) {
           console.error("[UPLOAD] autoApply jobs failed:", jobsResult.error);
           return NextResponse.json(
@@ -637,7 +595,7 @@ async function postHandler(req: NextRequest) {
             { status: 500 }
           );
         }
-        const tripsResult = await upsertTransportToPostgres(actionableTripsToApply);
+        const tripsResult = await transportRepository.upsert(actionableTripsToApply);
         if (!tripsResult.success && isDbRequired()) {
           console.error("[UPLOAD] autoApply transport failed:", tripsResult.error);
           const savedNote = actionableJobsToApply.length > 0 ? " (ส่วนงานบันทึกแล้ว)" : "";
@@ -647,14 +605,8 @@ async function postHandler(req: NextRequest) {
           );
         }
 
-        if (!IS_VERCEL) {
-          try {
-            if (actionableJobsToApply.length > 0) await syncJobsToLocalMirror(actionableJobsToApply);
-            if (actionableTripsToApply.length > 0) await syncTransportToLocalMirror(actionableTripsToApply);
-          } catch (mirrorErr) {
-            console.warn("[UPLOAD] Local mirror sync warning:", mirrorErr);
-          }
-        }
+        if (actionableJobsToApply.length > 0) await jobsRepository.mirrorToFile(actionableJobsToApply);
+        if (actionableTripsToApply.length > 0) await transportRepository.mirrorToFile(actionableTripsToApply);
 
         const freshJobs = await getCurrentJobs();
         const freshTransport = may.transport ? await getCurrentTransport() : [];

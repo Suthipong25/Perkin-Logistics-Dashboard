@@ -1,12 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
-import { getJobs, updateJobInMemory } from "@/lib/data-store";
-import {
-  updateJobInPostgres,
-  fetchJobByNoFromPostgres,
-  fetchJobRowsByNoFromPostgres,
-  getDbPool,
-} from "@/lib/db";
+import { isDbRequired, jobsRepository } from "@/server/repositories";
 import { withActivityLog } from "@/lib/activity-log";
 import { requireApiAccess, safeDecodeParam } from "@/lib/api-auth";
 
@@ -116,14 +110,10 @@ export async function GET(
   const requestedId = req.nextUrl.searchParams.get("id");
   let currentJob = null;
   if (requestedId) {
-    const pgRows = await fetchJobRowsByNoFromPostgres(jobNo);
-    const list = pgRows && pgRows.length > 0 ? pgRows : getJobs().filter((j) => j.jobNo === jobNo);
+    const list = await jobsRepository.findRowsByNo(jobNo);
     currentJob = list.find((j) => String(j.id) === requestedId) || null;
   } else {
-    currentJob =
-      (await fetchJobByNoFromPostgres(jobNo)) ||
-      getJobs().find((j) => j.jobNo === jobNo) ||
-      null;
+    currentJob = await jobsRepository.findFirstByNo(jobNo);
   }
   if (!currentJob) {
     return NextResponse.json({ error: "ไม่พบหมายเลขงานนี้" }, { status: 404 });
@@ -148,9 +138,7 @@ async function patchHandler(
   }
 
   // 1. หาแถวที่จะแก้ — เลขงานซ้ำได้ จึงต้องระบุด้วย id
-  const pgRows = await fetchJobRowsByNoFromPostgres(jobNo);
-  const candidates =
-    pgRows && pgRows.length > 0 ? pgRows : getJobs().filter((j) => j.jobNo === jobNo);
+  const candidates = await jobsRepository.findRowsByNo(jobNo);
   if (candidates.length === 0) {
     return NextResponse.json({ error: "ไม่พบหมายเลขงานนี้" }, { status: 404 });
   }
@@ -218,16 +206,12 @@ async function patchHandler(
   const nextVersion = currentVersion + 1;
 
   // 4. บันทึกลง PostgreSQL ก่อน — ถ้าบันทึกไม่ได้ต้องแจ้ง error ห้ามตอบว่าสำเร็จ
-  const dbRequired = Boolean(process.env.VERCEL) || Boolean(getDbPool());
-  const dbSynced = await updateJobInPostgres(
+  const dbSynced = await jobsRepository.updateInDatabase(
     jobNo,
     { ...sanitizedPatch, version: nextVersion },
     rowId
-  ).catch((err) => {
-    console.error("[DB] update connection error:", err);
-    return false;
-  });
-  if (dbRequired && !dbSynced) {
+  );
+  if (isDbRequired() && !dbSynced) {
     return NextResponse.json(
       { ok: false, error: "บันทึกลงฐานข้อมูลไม่สำเร็จ ข้อมูลยังไม่ถูกแก้ไข กรุณาลองใหม่" },
       { status: 500 }
@@ -288,7 +272,7 @@ async function patchHandler(
   }
 
   // 6. อัปเดตข้อมูลในระบบเว็บ (local mirror)
-  const updated = updateJobInMemory(
+  const updated = jobsRepository.updateInLocalMirror(
     jobNo,
     { ...sanitizedPatch, version: nextVersion },
     rowId

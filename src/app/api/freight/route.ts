@@ -5,8 +5,7 @@
  *        บันทึกลง Supabase (public.freight_jobs) และสำเนาลง data/freight.json เมื่อไม่ได้รันบน Vercel
  */
 import { NextRequest, NextResponse } from "next/server";
-import { getFreight, saveFreight } from "@/lib/data-store";
-import { fetchFreightFromPostgres, getDbPool, replaceFreightInPostgres } from "@/lib/db";
+import { freightRepository } from "@/server/repositories";
 import type { FreightDataset, FreightRecord } from "@/lib/freight-parser";
 import { withActivityLog } from "@/lib/activity-log";
 import { requireApiAccess } from "@/lib/api-auth";
@@ -19,10 +18,9 @@ export async function GET(req: NextRequest) {
   const auth = await requireApiAccess(req);
   if (!auth.ok) return auth.response;
 
-  const pg = await fetchFreightFromPostgres();
-  const dataset = pg && pg.records.length > 0 ? pg : getFreight();
+  const { dataset, source } = await freightRepository.get();
   return NextResponse.json(
-    { ok: true, source: pg && pg.records.length > 0 ? "postgres" : "file", ...dataset },
+    { ok: true, source, ...dataset },
     { headers: { "Cache-Control": "no-store" } }
   );
 }
@@ -46,24 +44,12 @@ async function postHandler(req: NextRequest) {
     const sources: string[] = Array.isArray(body?.sources) ? body.sources.map(String).slice(0, 20) : [];
     const dataset: FreightDataset = { records: unique, generatedAt: new Date().toISOString(), sources };
 
-    const hasDb = Boolean(getDbPool());
-    if (hasDb) {
-      const res = await replaceFreightInPostgres(dataset);
-      if (!res.success) {
-        console.error("[FREIGHT] postgres save failed:", res.error);
-        return NextResponse.json({ ok: false, error: "บันทึกลงฐานข้อมูลไม่สำเร็จ กรุณาลองใหม่" }, { status: 500 });
-      }
+    const saved = await freightRepository.replace(dataset);
+    if (!saved.ok && saved.reason === "db_failed") {
+      console.error("[FREIGHT] postgres save failed:", saved.error);
+      return NextResponse.json({ ok: false, error: "บันทึกลงฐานข้อมูลไม่สำเร็จ กรุณาลองใหม่" }, { status: 500 });
     }
-
-    if (!process.env.VERCEL) {
-      try {
-        await saveFreight(dataset);
-      } catch (err) {
-        // มีฐานข้อมูลแล้ว ไฟล์เป็นแค่สำเนา — ล้มเหลวได้โดยไม่กระทบผลบันทึก
-        if (!hasDb) throw err;
-        console.warn("[FREIGHT] local mirror write failed:", err);
-      }
-    } else if (!hasDb) {
+    if (!saved.ok) {
       return NextResponse.json(
         { ok: false, error: "ไม่ได้ตั้งค่าฐานข้อมูล และเซิร์ฟเวอร์นี้บันทึกไฟล์ไม่ได้ ข้อมูลแสดงผลชั่วคราวเท่านั้น" },
         { status: 501 }
@@ -73,7 +59,7 @@ async function postHandler(req: NextRequest) {
     return NextResponse.json({
       ok: true,
       saved: true,
-      target: hasDb ? "postgres" : "file",
+      target: saved.target,
       count: unique.length,
       generatedAt: dataset.generatedAt,
     });

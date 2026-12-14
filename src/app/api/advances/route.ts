@@ -4,7 +4,7 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import * as XLSX from "xlsx";
-import { fetchAdvancesFromPostgres, upsertAdvancesToPostgres } from "@/lib/db";
+import { advancesRepository } from "@/server/repositories";
 import { advancesToSave, parseAdvanceReport, planAdvanceImport } from "@/lib/advance-parser";
 import type { AdvanceRecord } from "@/types/dashboard";
 import { withActivityLog } from "@/lib/activity-log";
@@ -51,7 +51,7 @@ async function postHandler(req: NextRequest) {
       return NextResponse.json({ ok: false, error: (err as Error).message }, { status: 400 });
     }
 
-    const existing = await fetchAdvancesFromPostgres();
+    const existing = await advancesRepository.listFromDatabase();
     if (!existing) {
       return NextResponse.json(
         { ok: false, error: "เชื่อมต่อฐานข้อมูลไม่ได้ ยังไม่มีข้อมูลใดถูกบันทึก" },
@@ -82,12 +82,12 @@ async function postHandler(req: NextRequest) {
       });
     }
 
-    const res = await upsertAdvancesToPostgres(advancesToSave(plan));
+    const res = await advancesRepository.upsert(advancesToSave(plan));
     if (!res.success) {
       console.error("[ADVANCES] upsert failed:", res.error);
       return NextResponse.json({ ok: false, error: "บันทึกข้อมูลไม่สำเร็จ กรุณาลองใหม่" }, { status: 500 });
     }
-    const refreshed = await fetchAdvancesFromPostgres();
+    const refreshed = await advancesRepository.listFromDatabase();
     return NextResponse.json({
       ok: true,
       saved: true,

@@ -4,15 +4,8 @@ import { requireApiAccess } from "@/lib/api-auth";
 import { execFile } from "child_process";
 import { promisify } from "util";
 import fs from "fs";
-import {
-  getJobs,
-  getTransport,
-  getQuality,
-  getQualityAlerts,
-  getSnapshots,
-  getAdvances,
-} from "@/lib/data-store";
-import { fetchAdvancesFromPostgres, fetchJobsFromPostgres, fetchTransportFromPostgres, getDbPool } from "@/lib/db";
+import { getQuality, getQualityAlerts, getSnapshots } from "@/lib/data-store";
+import { advancesRepository, jobsRepository, transportRepository } from "@/server/repositories";
 import { resolveScript } from "@/lib/upload-sync-helpers";
 
 const execFileAsync = promisify(execFile);
@@ -40,19 +33,17 @@ export async function POST(req: NextRequest) {
     }
 
     // 2. Fetch directly from Postgres (works seamlessly on Vercel Node.js runtime)
-    const pgJobs = await fetchJobsFromPostgres();
-    const pgTransport = await fetchTransportFromPostgres();
-    const pgAdvances = await fetchAdvancesFromPostgres();
+    const jobsRes = await jobsRepository.list();
+    const transportRes = await transportRepository.list();
+    const advancesRes = await advancesRepository.list();
 
-    if (getDbPool() && (pgJobs === null || pgTransport === null)) {
+    if (jobsRes.dbFailed || transportRes.dbFailed) {
       throw new Error("Database unavailable");
     }
 
-    const jobs = pgJobs && pgJobs.length > 0 ? pgJobs : getJobs();
-    const transport =
-      pgTransport && pgTransport.length > 0 ? pgTransport : getTransport();
-
-    const advances = pgAdvances && pgAdvances.length > 0 ? pgAdvances : getAdvances();
+    const jobs = jobsRes.data;
+    const transport = transportRes.data;
+    const advances = advancesRes.data;
     // ส่งเฉพาะชุดข้อมูลของหน้าที่ผู้ใช้มีสิทธิ์ (เช่น CSPerkin ไม่มีตารางเดินรถ/SOA)
     const may = dataAccess(auth.user);
     const payload = {
