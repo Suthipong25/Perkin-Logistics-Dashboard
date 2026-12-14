@@ -94,6 +94,7 @@ export function StagingDropzone({
             <label className="relative inline-flex items-center cursor-pointer shrink-0">
               <input
                 type="checkbox"
+                aria-label="เปิดโหมดซิงก์อัตโนมัติ (Auto-Apply on Drop)"
                 checked={autoApplyOnDrop}
                 onChange={(e) => {
                   setAutoApplyOnDrop(e.target.checked);
@@ -106,7 +107,7 @@ export function StagingDropzone({
                 }}
                 className="sr-only peer"
               />
-              <div className="w-9 h-5 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-600"></div>
+              <div className="w-9 h-5 bg-slate-300 peer-focus-visible:ring-2 peer-focus-visible:ring-emerald-600 peer-focus-visible:ring-offset-1 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-transform peer-checked:bg-emerald-600"></div>
             </label>
           </div>
 

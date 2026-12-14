@@ -695,6 +695,7 @@ export default function JobsTable({
       onShowOverdue={() => {
         setCompletedDay(null);
         setOverdueOnly(true);
+        setPageNum(1);
       }}
       extra={
         <DailyCompleteCard stats={dayStats} today={today} selectedDay={completedDay} onSelectDay={selectCompletedDay} />
@@ -1301,72 +1302,80 @@ export default function JobsTable({
                 </td>
               </tr>
             )}
-            {filteredJobs
-              .slice((pageNum - 1) * pageSize, pageNum * pageSize)
-              .map((j, i) => {
-                const sm = serviceMeta(j.service);
-                const st = statusMeta(j);
-                const mainTrader = getJobTraderName(j) || "—";
-                const showSubCust =
-                  Boolean(normalizeTraderName(j.customer)) &&
-                  Boolean(normalizeTraderName(j.consignee)) &&
-                  normalizeTraderName(j.customer) !== normalizeTraderName(j.consignee);
-                const isHighlighted = highlightedJobNo === j.jobNo;
+            {(() => {
+              const safePage = Math.min(pageNum, Math.max(1, Math.ceil(filteredJobs.length / pageSize)));
+              return filteredJobs
+                .slice((safePage - 1) * pageSize, safePage * pageSize)
+                .map((j, i) => {
+                  const sm = serviceMeta(j.service);
+                  const st = statusMeta(j);
+                  const rawTrader = getJobTraderName(j);
+                  const mainTrader = rawTrader || "—";
+                  const showSubCust =
+                    Boolean(normalizeTraderName(j.customer)) &&
+                    Boolean(normalizeTraderName(j.consignee)) &&
+                    normalizeTraderName(j.customer) !== normalizeTraderName(j.consignee);
+                  const isHighlighted = highlightedJobNo === j.jobNo;
 
-                return (
-                  <tr
-                    key={j.id || `${j.service}-${j.jobNo}-${j.sourceRow}`}
-                    tabIndex={0}
-                    role="button"
-                    aria-label={`เปิดรายละเอียดงาน ${j.jobNo}`}
-                    onClick={() => onSelectJobNo(j.jobNo, j.id)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        onSelectJobNo(j.jobNo, j.id);
-                      }
-                    }}
-                    className={`cursor-pointer transition-[background-color] duration-150 focus-visible:outline-none focus-visible:bg-slate-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#073766] ${
-                      isHighlighted
-                        ? "animate-row-flash"
-                        : "hover:bg-slate-50/90"
-                    }`}
-                  >
-                    <td className="py-3 pl-4 pr-1 w-10 text-right text-[12px] text-slate-400 tabular-nums select-none">{(pageNum - 1) * pageSize + i + 1}</td>
-                    {/* Job No & Join No */}
-                    <td className="py-3 px-4 font-mono font-bold text-[#073766] whitespace-nowrap">
-                      <div>{j.jobNo}</div>
-                      {j.joinNo && (
-                        <div className="text-[10.5px] font-normal text-slate-400 font-mono">
-                          Join: {j.joinNo}
-                        </div>
-                      )}
-                    </td>
+                  return (
+                    <tr
+                      key={j.id || `${j.service}-${j.jobNo}-${j.sourceRow}`}
+                      tabIndex={0}
+                      role="button"
+                      aria-label={`เปิดรายละเอียดงาน ${j.jobNo}`}
+                      onClick={() => onSelectJobNo(j.jobNo, j.id)}
+                      onKeyDown={(e) => {
+                        if (e.target !== e.currentTarget) return;
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          onSelectJobNo(j.jobNo, j.id);
+                        }
+                      }}
+                      className={`cursor-pointer transition-[background-color] duration-150 focus-visible:outline-none focus-visible:bg-slate-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#073766] ${
+                        isHighlighted
+                          ? "animate-row-flash"
+                          : "hover:bg-slate-50/90"
+                      }`}
+                    >
+                      <td className="py-3 pl-4 pr-1 w-10 text-right text-[12px] text-slate-400 tabular-nums select-none">{(safePage - 1) * pageSize + i + 1}</td>
+                      {/* Job No & Join No */}
+                      <td className="py-3 px-4 font-mono font-bold text-[#073766] whitespace-nowrap">
+                        <div>{j.jobNo}</div>
+                        {j.joinNo && (
+                          <div className="text-[10.5px] font-normal text-slate-400 font-mono">
+                            Join: {j.joinNo}
+                          </div>
+                        )}
+                      </td>
 
-                    {/* Service Code Badge */}
-                    <td className="py-3 px-3 whitespace-nowrap">
-                      <span className="inline-block font-mono text-[11px] px-2 py-0.5 rounded-md border border-slate-200 bg-slate-100 text-slate-800 font-semibold whitespace-nowrap">
-                        {sm.code}
-                      </span>
-                    </td>
+                      {/* Service Code Badge */}
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        <span className="inline-block font-mono text-[11px] px-2 py-0.5 rounded-md border border-slate-200 bg-slate-100 text-slate-800 font-semibold whitespace-nowrap">
+                          {sm.code}
+                        </span>
+                      </td>
 
-                    {/* Trader / Customer */}
-                    <td className="py-3 px-4 max-w-[260px]">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          toggleCustomer(mainTrader);
-                        }}
-                        title={`คลิกเพื่อเลือก/ยกเลิกการกรอง: ${mainTrader}`}
-                        className={`font-semibold truncate block text-left transition-colors cursor-pointer w-full ${
-                          selectedCustomers.includes(mainTrader)
-                            ? "text-[#0284c7] underline decoration-[#0284c7] decoration-2"
-                            : "text-slate-900 hover:text-[#0284c7] hover:underline"
-                        }`}
-                      >
-                        {mainTrader}
-                      </button>
+                      {/* Trader / Customer */}
+                      <td className="py-3 px-4 max-w-[260px]">
+                        {rawTrader ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleCustomer(mainTrader);
+                            }}
+                            title={`คลิกเพื่อเลือก/ยกเลิกการกรอง: ${mainTrader}`}
+                            className={`font-semibold truncate block text-left transition-colors cursor-pointer w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#073766] rounded ${
+                              selectedCustomers.includes(mainTrader)
+                                ? "text-[#0284c7] underline decoration-[#0284c7] decoration-2"
+                                : "text-slate-900 hover:text-[#0284c7] hover:underline"
+                            }`}
+                          >
+                            {mainTrader}
+                          </button>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
                       {showSubCust && (
                         <div className="text-[11.5px] text-[#6e7e91] truncate">
                           Agent: {j.customer}
@@ -1517,7 +1526,8 @@ export default function JobsTable({
                     </td>
                   </tr>
                 );
-              })}
+              });
+            })()}
           </tbody>
         </table>
       </div>
@@ -1525,27 +1535,34 @@ export default function JobsTable({
       {/* --------------------------------------------------------------------
        * PAGINATION TOOLBAR: สลับหน้าข้อมูล
        * -------------------------------------------------------------------- */}
-      <div className="px-4 py-3 border-t border-[#dce2e8] rounded-b-[12px] flex items-center justify-between text-[13px] text-[#526275]">
-        <span>
-          หน้า <b className="text-[#102238]">{pageNum}</b> จาก {totalPages}
-        </span>
-        <div className="flex gap-1.5">
-          <button
-            disabled={pageNum <= 1}
-            onClick={() => setPageNum((p) => Math.max(1, p - 1))}
-            className="px-3 py-1 rounded border border-[#c5cfd9] disabled:opacity-40 hover:bg-slate-50"
-          >
-            ก่อนหน้า
-          </button>
-          <button
-            disabled={pageNum >= totalPages}
-            onClick={() => setPageNum((p) => p + 1)}
-            className="px-3 py-1 rounded border border-[#c5cfd9] disabled:opacity-40 hover:bg-slate-50"
-          >
-            ถัดไป
-          </button>
-        </div>
-      </div>
+      {(() => {
+        const safePage = Math.min(pageNum, totalPages);
+        return (
+          <div className="px-4 py-3 border-t border-[#dce2e8] rounded-b-[12px] flex items-center justify-between text-[13px] text-[#526275]">
+            <span>
+              หน้า <b className="text-[#102238] num">{safePage}</b> จาก <span className="num">{totalPages}</span>
+            </span>
+            <div className="flex gap-1.5">
+              <button
+                type="button"
+                disabled={safePage <= 1}
+                onClick={() => setPageNum(Math.max(1, safePage - 1))}
+                className="px-3 py-1 rounded border border-[#c5cfd9] disabled:opacity-40 hover:bg-slate-50"
+              >
+                ก่อนหน้า
+              </button>
+              <button
+                type="button"
+                disabled={safePage >= totalPages}
+                onClick={() => setPageNum(Math.min(totalPages, safePage + 1))}
+                className="px-3 py-1 rounded border border-[#c5cfd9] disabled:opacity-40 hover:bg-slate-50"
+              >
+                ถัดไป
+              </button>
+            </div>
+          </div>
+        );
+      })()}
     </section>
     </div>
   );

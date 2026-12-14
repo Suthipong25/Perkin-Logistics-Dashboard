@@ -104,25 +104,25 @@ export default function SoaView({ showToast, initial }: { showToast: (msg: strin
       lastSnapshot = initial;
       return;
     }
-    let alive = true;
-    fetch("/api/soa", { cache: "no-store" })
-      .then((r) => r.json())
-      .then((d) => {
-        if (!alive) return;
-        if (d.ok) {
+    const controller = new AbortController();
+    fetch("/api/soa", { cache: "no-store", signal: controller.signal })
+      .then(async (r) => ({ ok: r.ok, status: r.status, body: await r.json().catch(() => ({})) }))
+      .then(({ ok, status, body: d }) => {
+        if (controller.signal.aborted) return;
+        if (ok && d.ok) {
           lastSnapshot = d.snapshot;
           setSnapshot(d.snapshot);
-        } else if (start === undefined) setError(d.error || "โหลดข้อมูลไม่สำเร็จ");
+        } else if (start === undefined) setError(d.error || `โหลดข้อมูลไม่สำเร็จ (HTTP ${status})`);
         else showToast("อัปเดตข้อมูล SOA ไม่สำเร็จ แสดงข้อมูลที่โหลดไว้ก่อนหน้า");
       })
       .catch(() => {
-        if (!alive) return;
+        if (controller.signal.aborted) return;
         if (start === undefined) setError("โหลดข้อมูลไม่สำเร็จ");
         else showToast("อัปเดตข้อมูล SOA ไม่สำเร็จ แสดงข้อมูลที่โหลดไว้ก่อนหน้า");
       })
-      .finally(() => alive && setLoading(false));
+      .finally(() => !controller.signal.aborted && setLoading(false));
     return () => {
-      alive = false;
+      controller.abort();
     };
   }, []);
 

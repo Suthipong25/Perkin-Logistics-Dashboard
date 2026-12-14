@@ -9,7 +9,7 @@ import {
   getQualityAlerts,
   getSnapshots,
   getFreight,
-  ADVANCE_ROWS,
+  getAdvances,
 } from "@/lib/data-store";
 import {
   fetchAdvancesFromPostgres,
@@ -65,7 +65,7 @@ export default async function HomePage({
 
   const jobs = pgJobs && pgJobs.length > 0 ? pgJobs : getJobs();
   const transport = !may.transport ? [] : pgTransport && pgTransport.length > 0 ? pgTransport : getTransport();
-  const advances = !may.advances ? [] : pgAdvances && pgAdvances.length > 0 ? pgAdvances : ADVANCE_ROWS;
+  const advances = !may.advances ? [] : pgAdvances && pgAdvances.length > 0 ? pgAdvances : getAdvances();
   const quality = getQuality();
   const qualityAlerts = may.safety ? getQualityAlerts() : undefined;
   const snapshots = may.safety ? getSnapshots() : [];

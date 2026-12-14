@@ -173,14 +173,14 @@ export function OverviewKpiCards({ stats, onNavigateJobs, segmentKeys, extra }: 
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             {stats.bookingCount !== undefined && stats.bookingCount > 0 && (
-              <span className="px-2 py-0.5 rounded-md bg-purple-50 border border-purple-200/80 text-purple-800 text-[11px] font-semibold">
+              <span className="px-2 py-0.5 rounded-md bg-purple-50 border border-purple-200/80 text-purple-800 text-[11px] font-semibold num">
                 Booking: {stats.bookingCount}
               </span>
             )}
-            <span className="px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200/80 text-blue-800 text-[11px] font-semibold">
+            <span className="px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200/80 text-blue-800 text-[11px] font-semibold num">
               Control: {stats.controlCount}
             </span>
-            <span className="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200/80 text-amber-800 text-[11px] font-semibold">
+            <span className="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200/80 text-amber-800 text-[11px] font-semibold num">
               Waiting: {stats.waitingCount}
             </span>
           </div>

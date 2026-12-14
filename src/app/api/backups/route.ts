@@ -1,21 +1,25 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import fs from "fs";
 import path from "path";
 import { DatabaseUnavailableError, bangkokStamp, buildWorkbook, loadExportData } from "@/lib/export-workbook";
 import { getBackupsDir, saveSnapshot } from "@/lib/snapshots";
 import { withActivityLog } from "@/lib/activity-log";
+import { requireApiAccess } from "@/lib/api-auth";
 
 // ต้องอ่าน manifest ใหม่ทุกครั้ง ไม่ prerender ตอน build
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const auth = await requireApiAccess(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const manifestPath = path.join(getBackupsDir(), "manifest.json");
     if (!fs.existsSync(manifestPath)) {
-      return NextResponse.json({ snapshots: [] });
+      return NextResponse.json({ snapshots: [] }, { headers: { "Cache-Control": "no-store" } });
     }
     const data = JSON.parse(fs.readFileSync(manifestPath, "utf-8"));
-    return NextResponse.json({ snapshots: data });
+    return NextResponse.json({ snapshots: data }, { headers: { "Cache-Control": "no-store" } });
   } catch (err: unknown) {
     console.error("[BACKUPS] list failed:", err);
     return NextResponse.json({ error: "อ่านรายการไฟล์สำรองไม่สำเร็จ" }, { status: 500 });
@@ -26,7 +30,10 @@ export async function GET() {
  * สร้างไฟล์สำรองจากข้อมูลปัจจุบัน และส่งไฟล์กลับให้ดาวน์โหลดเสมอ
  * header X-Snapshot-Status: saved | too_soon | download_only | save_failed
  */
-async function postHandler() {
+async function postHandler(req: NextRequest) {
+  const auth = await requireApiAccess(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const data = await loadExportData();
     const stamp = bangkokStamp();

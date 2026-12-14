@@ -856,8 +856,9 @@ export function StagingJobsTable({
                         <button
                           type="button"
                           onClick={() => handleDeleteRow(r.id)}
-                          className="p-1 rounded-[5px] border border-[#c5cfd9] bg-white hover:bg-red-50 text-[#6e7e91] hover:text-red-600 transition-colors cursor-pointer"
+                          className="p-1 rounded-[5px] border border-[#c5cfd9] bg-white hover:bg-red-50 text-[#6e7e91] hover:text-red-600 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
                           title="ลบแถวนี้ออกจาก Staging"
+                          aria-label="ลบแถวนี้ออกจาก Staging"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>

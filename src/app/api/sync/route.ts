@@ -1,7 +1,6 @@
-import { NextResponse } from "next/server";
-import { cookies } from "next/headers";
-import { SESSION_COOKIE, verifySession } from "@/lib/auth-session";
+import { NextRequest, NextResponse } from "next/server";
 import { dataAccess } from "@/lib/permissions";
+import { requireApiAccess } from "@/lib/api-auth";
 import { execFile } from "child_process";
 import { promisify } from "util";
 import fs from "fs";
@@ -11,7 +10,7 @@ import {
   getQuality,
   getQualityAlerts,
   getSnapshots,
-  ADVANCE_ROWS,
+  getAdvances,
 } from "@/lib/data-store";
 import { fetchAdvancesFromPostgres, fetchJobsFromPostgres, fetchTransportFromPostgres, getDbPool } from "@/lib/db";
 import { resolveScript } from "@/lib/upload-sync-helpers";
@@ -19,7 +18,10 @@ import { resolveScript } from "@/lib/upload-sync-helpers";
 const execFileAsync = promisify(execFile);
 export const dynamic = "force-dynamic";
 
-export async function POST() {
+export async function POST(req: NextRequest) {
+  const auth = await requireApiAccess(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const pythonExe = process.env.PYTHON_PATH || "python";
 
@@ -50,9 +52,9 @@ export async function POST() {
     const transport =
       pgTransport && pgTransport.length > 0 ? pgTransport : getTransport();
 
-    const advances = pgAdvances && pgAdvances.length > 0 ? pgAdvances : ADVANCE_ROWS;
+    const advances = pgAdvances && pgAdvances.length > 0 ? pgAdvances : getAdvances();
     // ส่งเฉพาะชุดข้อมูลของหน้าที่ผู้ใช้มีสิทธิ์ (เช่น CSPerkin ไม่มีตารางเดินรถ/SOA)
-    const may = dataAccess(await verifySession(cookies().get(SESSION_COOKIE)?.value));
+    const may = dataAccess(auth.user);
     const payload = {
       ok: true,
       source: "Local Master Database",
@@ -76,7 +78,7 @@ export async function POST() {
         },
       }
     );
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("Live SharePoint sync failed:", error);
     // ต้องตอบ status 500 เพื่อไม่ให้หน้าเว็บเข้าใจว่าซิงก์สำเร็จ
     return NextResponse.json(
@@ -84,8 +86,4 @@ export async function POST() {
       { status: 500, headers: { "Cache-Control": "no-store" } }
     );
   }
-}
-
-export async function GET() {
-  return POST();
 }

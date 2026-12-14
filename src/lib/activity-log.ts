@@ -6,6 +6,7 @@
 import { NextRequest } from "next/server";
 import { getDbPool } from "@/lib/db";
 import { SESSION_COOKIE, verifySession } from "@/lib/auth-session";
+import { getTrustedClientIp } from "@/lib/api-auth";
 
 export type ActivityRow = {
   id: number;
@@ -17,8 +18,7 @@ export type ActivityRow = {
   ip: string;
 };
 
-export const clientIp = (req: NextRequest) =>
-  (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || req.ip || "";
+export const clientIp = (req: NextRequest) => getTrustedClientIp(req);
 
 export async function logActivity(
   req: NextRequest,
@@ -35,8 +35,8 @@ export async function logActivity(
       `INSERT INTO public.activity_log (user_id, action, ok, detail, ip) VALUES ($1, $2, $3, $4::jsonb, $5)`,
       [user, action, ok, JSON.stringify(detail), clientIp(req)]
     );
-  } catch (err: any) {
-    console.warn("[ACTIVITY] log failed:", err?.message);
+  } catch (err: unknown) {
+    console.warn("[ACTIVITY] log failed:", err instanceof Error ? err.message : err);
   }
 }
 
@@ -44,9 +44,10 @@ export async function fetchActivity(limit = 500): Promise<{ ok: true; rows: Acti
   const p = getDbPool();
   if (!p) return { ok: false, error: "ไม่ได้ตั้งค่าฐานข้อมูล" };
   try {
+    const safeLimit = Math.min(Math.max(Math.trunc(Number(limit) || 500), 1), 2000);
     const res = await p.query(
       `SELECT id, at, user_id, action, ok, detail, ip FROM public.activity_log ORDER BY id DESC LIMIT $1`,
-      [Math.min(Math.max(limit, 1), 2000)]
+      [safeLimit]
     );
     return {
       ok: true,
@@ -60,40 +61,35 @@ export async function fetchActivity(limit = 500): Promise<{ ok: true; rows: Acti
         ip: r.ip,
       })),
     };
-  } catch (err: any) {
-    console.warn("[ACTIVITY] fetch failed:", err?.message);
+  } catch (err: unknown) {
+    console.warn("[ACTIVITY] fetch failed:", err instanceof Error ? err.message : err);
     return { ok: false, error: "อ่านประวัติการใช้งานไม่ได้ (ยังไม่ได้สร้างตาราง activity_log?)" };
   }
 }
 
 /* ---------- สรุปคำขอเป็นรายละเอียดสั้น ๆ ---------- */
 const short = (v: unknown) => (typeof v === "string" ? v.slice(0, 120) : v);
+const SENSITIVE_KEY_RE = /(password|passwd|secret|token|cookie|authorization|apikey|api_key)/i;
 
-async function describeRequest(req: Request): Promise<Record<string, unknown>> {
-  const type = req.headers.get("content-type") || "";
+async function describeJsonRequest(req: Request): Promise<Record<string, unknown>> {
   try {
-    if (type.includes("multipart/form-data")) {
-      const form = await req.formData();
-      const files = Array.from(form.values())
-        .filter((v): v is File => typeof v === "object" && v !== null && "name" in v && (v as File).size > 0)
-        .map((f) => f.name);
-      return files.length ? { files } : {};
-    }
-    if (type.includes("application/json")) {
-      const body = await req.json();
-      if (!body || typeof body !== "object") return {};
-      // อาร์เรย์ → นับจำนวน · ค่าธรรมดา → เก็บค่า (ตัดให้สั้น) · object → เก็บชื่อฟิลด์
-      return Object.fromEntries(
-        Object.entries(body).map(([k, v]) => [
-          k,
-          Array.isArray(v) ? `${v.length} รายการ` : v && typeof v === "object" ? Object.keys(v) : short(v),
-        ])
-      );
-    }
+    const body = await req.json();
+    if (!body || typeof body !== "object") return {};
+    return Object.fromEntries(
+      Object.entries(body as Record<string, unknown>).map(([k, v]) => [
+        k,
+        SENSITIVE_KEY_RE.test(k)
+          ? "[REDACTED]"
+          : Array.isArray(v)
+          ? `${v.length} รายการ`
+          : v && typeof v === "object"
+          ? Object.keys(v as Record<string, unknown>)
+          : short(v),
+      ])
+    );
   } catch {
-    /* อ่าน body ไม่ได้ ข้ามรายละเอียด */
+    return {};
   }
-  return {};
 }
 
 /**
@@ -103,18 +99,39 @@ async function describeRequest(req: Request): Promise<Record<string, unknown>> {
 export function withActivityLog<C>(
   action: string,
   handler: (req: NextRequest, ctx: C) => Promise<Response>,
-  opts: { skip?: (body: any) => boolean; extra?: (ctx: C) => Record<string, unknown> } = {}
+  opts: { skip?: (body: Record<string, unknown> | null) => boolean; extra?: (ctx: C) => Record<string, unknown> } = {}
 ) {
   return async (req: NextRequest, ctx: C): Promise<Response> => {
-    const copy = req.clone();
+    const contentType = req.headers.get("content-type") || "";
+    // ไม่ clone multipart/form-data เพื่อหลีกเลี่ยงการกิน RAM ซ้ำสองเท่าตอนอัปโหลดไฟล์ใหญ่
+    const jsonCopy = contentType.includes("application/json") ? req.clone() : null;
     const res = await handler(req, ctx);
-    let body: any = null;
+    let body: Record<string, unknown> | null = null;
     if ((res.headers.get("content-type") || "").includes("application/json")) {
-      body = await res.clone().json().catch(() => null);
+      body = (await res.clone().json().catch(() => null)) as Record<string, unknown> | null;
     }
     if (opts.skip?.(body)) return res;
     const ok = res.ok && body?.ok !== false;
-    const detail: Record<string, unknown> = { ...(opts.extra?.(ctx) ?? {}), ...(await describeRequest(copy)) };
+    const normalizedFiles = Array.isArray(body?.files)
+      ? body.files
+          .map((f: unknown) => {
+            if (typeof f === "string") return short(f);
+            if (f && typeof f === "object" && "name" in f && typeof (f as { name?: unknown }).name === "string") {
+              return short((f as { name: string }).name);
+            }
+            return "";
+          })
+          .filter(Boolean)
+      : [];
+    const reqDetail = jsonCopy
+      ? await describeJsonRequest(jsonCopy)
+      : contentType.includes("multipart/form-data")
+      ? {
+          ...(typeof body?.filename === "string" ? { files: [short(body.filename)] } : {}),
+          ...(normalizedFiles.length > 0 ? { files: normalizedFiles } : {}),
+        }
+      : {};
+    const detail: Record<string, unknown> = { ...(opts.extra?.(ctx) ?? {}), ...reqDetail };
     if (!ok) detail.error = short(body?.error || `HTTP ${res.status}`);
     await logActivity(req, action, detail, ok);
     return res;

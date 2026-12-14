@@ -22,16 +22,16 @@ export function useCompletedMap(jobs: JobRecord[]) {
   const [today, setToday] = useState(() => todayBangkok());
 
   useEffect(() => {
-    let alive = true;
+    const controller = new AbortController();
     setToday(todayBangkok());
-    fetch("/api/stage-log", { cache: "no-store" })
+    fetch("/api/stage-log", { cache: "no-store", signal: controller.signal })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
-        if (alive && Array.isArray(d?.entries)) setStageLog(d.entries);
+        if (!controller.signal.aborted && Array.isArray(d?.entries)) setStageLog(d.entries);
       })
       .catch(() => {});
     return () => {
-      alive = false;
+      controller.abort();
     };
   }, [jobs]);
 
@@ -46,7 +46,7 @@ export function useCompletedMap(jobs: JobRecord[]) {
     return map;
   }, [jobs, stageLog]);
 
-  return { completedMap, today };
+  return { completedMap, today, stageLog };
 }
 
 const SERVICE_CODE = new Map<string, string>(SERVICES.map((s) => [s.key.toUpperCase(), s.code]));

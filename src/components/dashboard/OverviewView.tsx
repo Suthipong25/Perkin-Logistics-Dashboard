@@ -19,7 +19,8 @@
  * ============================================================================
  */
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo } from "react";
+import { Calendar } from "lucide-react";
 import { JobRecord, TransportRecord } from "@/types/dashboard";
 import {
   MONTH_FILTER_OPTIONS,
@@ -32,8 +33,6 @@ import {
   JobStage,
   tripStage,
   tripDay,
-  isExportJob,
-  isValidIso,
   withJoinDeadlines,
 } from "@/lib/dashboard-helpers";
 import TrendChart, { SERIES_LIST } from "./TrendChart";
@@ -45,7 +44,6 @@ import { buildDayStats, useCompletedMap } from "./overview/useDailyComplete";
 const isFreightRow = (j: JobRecord) => (j.id || "").startsWith(FREIGHT_ROW_PREFIX);
 // เที่ยวรถนับตามวันส่งมอบจริง (Delivery Actually Date); ยังไม่ส่ง → ใช้วันส่งตามแผน
 const tripActualDay = (t: TransportRecord) => String(t.deliveryActualDate || tripDay(t) || "");
-import { Calendar } from "lucide-react";
 import {
   OverviewKpiCards,
   ServiceBreakdown,
@@ -88,7 +86,7 @@ export default function OverviewView({
 }: OverviewViewProps) {
   // การ์ด "ปิดงานวันนี้": นับชุดงานเดียวกับทะเบียนชิปเมนต์ (ไม่รวมงาน Freight) และไม่ขึ้นกับตัวกรองเดือน
   const shipmentJobs = useMemo(() => withoutFreightJobs(jobs), [jobs]);
-  const { completedMap, today } = useCompletedMap(shipmentJobs);
+  const { completedMap, today, stageLog } = useCompletedMap(shipmentJobs);
   const dayStats = useMemo(() => buildDayStats(shipmentJobs, completedMap), [shipmentJobs, completedMap]);
 
   /* ==========================================================================
@@ -386,23 +384,10 @@ export default function OverviewView({
   );
 
   /* --------------------------------------------------------------------------
-   * 4 กราฟสถานะ: นับตาม "วันที่งานเข้าแต่ละสถานะ" (สะสม ไม่หักออกเมื่องานเดินต่อ)
+   * 4 กราฟสถานะ: นับตาม "วันที่งานเข้าแต่ละสถานะ" (ใช้ stageLog ร่วมกับ useCompletedMap ด้านบน)
    * - Booking = Job Date, Control = Clear Date (ใช้ก่อนเสมอถ้ามี; ไม่มี → log → ETD/ETA)
    * - Waiting / Complete = วันที่จาก log ใน job_history; ไม่มี log → ประมาณจากวันเคลียร์
    * -------------------------------------------------------------------------- */
-  const [stageLog, setStageLog] = useState<{ key: string; stage: JobStage; date: string }[]>([]);
-  useEffect(() => {
-    let alive = true;
-    fetch("/api/stage-log", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (alive && Array.isArray(d?.entries)) setStageLog(d.entries);
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [jobs]);
 
   const stageCharts = useMemo(() => {
     const ORDER: JobStage[] = ["Booking", "Control", "Waiting", "Completed"];

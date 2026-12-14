@@ -14,7 +14,6 @@ export function getBackupsDir(): string {
     process.env.BACKUPS_SNAPSHOTS_DIR,
     path.join(process.cwd(), "backups", "snapshots"),
     path.join(process.cwd(), "../backups/snapshots"),
-    "C:/Users/User/Desktop/n8n/backups/snapshots",
   ].filter(Boolean) as string[];
   return candidates.find((p) => fsSync.existsSync(p)) || path.join(process.cwd(), "backups", "snapshots");
 }
@@ -38,12 +37,15 @@ async function readManifest(manifestPath: string): Promise<SnapshotManifestEntry
   return parsed;
 }
 
+const STAMP_RE = /^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}$/;
+
 async function writeSnapshot(
   buffer: Buffer,
   stamp: string,
   counts: { jobs: number; transport: number }
 ): Promise<SaveResult> {
-  // กันการกดรัวจนดิสก์เต็ม (API ยังไม่มี login)
+  if (!STAMP_RE.test(stamp)) throw new Error("รูปแบบ stamp ไม่ถูกต้อง");
+  // กันการกดรัวจนดิสก์เต็ม
   if (Date.now() - lastSavedAt < MIN_INTERVAL_MS) return "too_soon";
 
   const dir = getBackupsDir();
@@ -67,9 +69,14 @@ async function writeSnapshot(
     sha256: crypto.createHash("sha256").update(buffer).digest("hex"),
   };
 
-  const tmpPath = `${manifestPath}.tmp.${Date.now()}`;
-  await fs.writeFile(tmpPath, JSON.stringify([entry, ...manifest], null, 2), "utf-8");
-  await fs.rename(tmpPath, manifestPath);
+  const tmpPath = `${manifestPath}.tmp.${crypto.randomUUID()}`;
+  try {
+    await fs.writeFile(tmpPath, JSON.stringify([entry, ...manifest], null, 2), "utf-8");
+    await fs.rename(tmpPath, manifestPath);
+  } catch (err) {
+    await fs.unlink(tmpPath).catch(() => {});
+    throw err;
+  }
   lastSavedAt = Date.now();
   return "saved";
 }

@@ -22,6 +22,7 @@ import {
   StagingTransportTable,
 } from "./staging";
 import { AMBIGUOUS_NOTE, TEMPORARY_JOB_NOTE, buildJobIndex, isTemporaryJob, resolveByKeys } from "@/lib/job-match";
+import { todayBangkok } from "@/lib/completion";
 
 /** เที่ยวรถที่มีในระบบแต่ไม่อยู่ในไฟล์ที่อัปโหลด (จาก /api/uploads → missingTrips) */
 interface MissingTrip {
@@ -239,10 +240,10 @@ export function StagingUploadView({
       });
 
       setUploadProgress(3);
-      const data = await resp.json();
+      const data = await resp.json().catch(() => ({}));
 
       if (!resp.ok || !data.ok) {
-        throw new Error(data.error || "ไม่สามารถอ่านไฟล์ได้");
+        throw new Error(data.error || `ไม่สามารถอ่านไฟล์ได้ (HTTP ${resp.status})`);
       }
 
       if (data.autoApplied) {
@@ -250,17 +251,18 @@ export function StagingUploadView({
         setIsProcessing(false);
         const msg =
           data.message || `⚡ ซิงก์อัตโนมัติสำเร็จ ${files.length} ไฟล์!`;
-        if (Array.isArray(data.jobs) && data.jobs.length > 0) {
-          onApplyUpload(data.jobs, msg);
-        }
-        if (
-          Array.isArray(data.transport) &&
-          data.transport.length > 0 &&
-          onApplyTransportUpload
-        ) {
-          onApplyTransportUpload(data.transport, msg);
-        }
         const stale: MissingTrip[] = Array.isArray(data.missingTrips) ? data.missingTrips : [];
+        const hasJobsApplied = Array.isArray(data.jobs) && data.jobs.length > 0;
+        const hasTransportApplied =
+          Array.isArray(data.transport) && data.transport.length > 0 && Boolean(onApplyTransportUpload);
+        // คงอยู่หน้าเดิมถ้ามีแผงเตือน missingTrips เพื่อให้ผู้ใช้เห็นก่อนเปลี่ยนหน้า
+        const keepOnUpload = stale.length > 0;
+        if (hasJobsApplied) {
+          onApplyUpload(data.jobs, msg, keepOnUpload || hasTransportApplied);
+        }
+        if (hasTransportApplied && onApplyTransportUpload) {
+          onApplyTransportUpload(data.transport, msg, keepOnUpload);
+        }
         showToast(stale.length > 0 ? `${msg} • ⚠ มีเที่ยวรถในระบบที่ไม่อยู่ในไฟล์ ${stale.length} เที่ยว` : msg);
         handleClearAll();
         // คงแผงเตือนเที่ยวรถที่หายไปไว้ให้ตรวจ แม้บันทึกอัตโนมัติแล้ว
@@ -819,6 +821,8 @@ export function StagingUploadView({
       changedJobs = res.changedJobs;
     }
 
+    if (savingRef.current) return;
+    savingRef.current = true;
     setIsProcessing(true);
     try {
       const resp = await fetch("/api/uploads", {
@@ -830,18 +834,19 @@ export function StagingUploadView({
           trips: tripsToApply,
         }),
       });
-      const res = await resp.json();
+      const res = await resp.json().catch(() => ({}));
       if (!resp.ok || !res.ok) {
-        throw new Error(res.error || "ไม่สามารถบันทึกข้อมูลได้");
+        throw new Error(res.error || `ไม่สามารถบันทึกข้อมูลได้ (HTTP ${resp.status})`);
       }
 
       const msg =
         res.message ||
         `⚡ ซิงก์ข้อมูลสำเร็จ! บันทึกงาน ${changedJobs.length} งาน และเที่ยวรถ ${tripsToApply.length} เที่ยวเรียบร้อยแล้ว`;
+      const hasTrips = tripsToApply.length > 0 && Boolean(onApplyTransportUpload);
       if (changedJobs.length > 0) {
-        onApplyUpload(res.jobs || finalJobsList, msg);
+        onApplyUpload(res.jobs || finalJobsList, msg, hasTrips);
       }
-      if (tripsToApply.length > 0 && onApplyTransportUpload) {
+      if (hasTrips && onApplyTransportUpload) {
         onApplyTransportUpload(res.transport || transport, msg);
       }
       showToast(msg);
@@ -850,6 +855,7 @@ export function StagingUploadView({
       const m = err instanceof Error ? err.message : String(err);
       showToast(`เกิดข้อผิดพลาดในการซิงก์ข้อมูล: ${m}`);
     } finally {
+      savingRef.current = false;
       setIsProcessing(false);
     }
   };
@@ -883,9 +889,9 @@ export function StagingUploadView({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "apply", deltaJobs: changedJobs }),
       });
-      const result = await response.json();
+      const result = await response.json().catch(() => ({}));
       if (!response.ok || !result.ok) {
-        throw new Error(result.error || "ไม่สามารถบันทึกข้อมูลลงระบบได้");
+        throw new Error(result.error || `ไม่สามารถบันทึกข้อมูลลงระบบได้ (HTTP ${response.status})`);
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -935,9 +941,9 @@ export function StagingUploadView({
           trips: tripsToApply,
         }),
       });
-      const res = await resp.json();
+      const res = await resp.json().catch(() => ({}));
       if (!resp.ok || !res.ok) {
-        throw new Error(res.error || "ไม่สามารถบันทึกเที่ยวรถได้");
+        throw new Error(res.error || `ไม่สามารถบันทึกเที่ยวรถได้ (HTTP ${resp.status})`);
       }
 
       const summaryText =
@@ -1058,7 +1064,7 @@ export function StagingUploadView({
       fileType: uploadSummary?.fileType?.includes("ใบขน") ? "customs" : "fwd",
       status: "In Progress",
       customsStatus: "0109",
-      etd: new Date().toISOString().slice(0, 10),
+      etd: todayBangkok(),
       validationStatus: "warning",
       validationNote: "ระบุ Job No",
     };

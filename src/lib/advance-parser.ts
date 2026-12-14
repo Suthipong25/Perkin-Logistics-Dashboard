@@ -30,8 +30,18 @@ const text = (v: unknown) =>
 const money = (v: unknown) => Math.round((Number(String(v ?? "").replace(/,/g, "")) || 0) * 100) / 100;
 
 const isoDate = (v: unknown) => {
-  const m = String(v ?? "").match(/(\d{2})\/(\d{2})\/(\d{4})/);
-  return m ? `${m[3]}-${m[2]}-${m[1]}` : "";
+  if (v instanceof Date && !isNaN(v.getTime())) {
+    return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok" }).format(v);
+  }
+  const m = String(v ?? "").match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (!m) return "";
+  const d = parseInt(m[1], 10);
+  const mo = parseInt(m[2], 10);
+  let y = parseInt(m[3], 10);
+  if (y > 2400) y -= 543;
+  const check = new Date(Date.UTC(y, mo - 1, d));
+  if (check.getUTCFullYear() !== y || check.getUTCMonth() !== mo - 1 || check.getUTCDate() !== d) return "";
+  return `${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
 };
 
 export function parseAdvanceReport(rows: unknown[][]): AdvanceRecord[] {

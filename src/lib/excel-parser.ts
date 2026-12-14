@@ -23,6 +23,7 @@ import * as XLSX from "xlsx";
 import { JobRecord } from "@/types/dashboard";
 import { classifyJob, isStageAdvance } from "@/lib/dashboard-helpers";
 import { AMBIGUOUS_NOTE, JobIndex, buildJobIndex, excludeFreightRowsForShipping, resolveJob } from "@/lib/job-match";
+import { todayBangkok } from "@/lib/completion";
 
 const thaiDecoder = new TextDecoder("windows-874");
 
@@ -374,8 +375,8 @@ function parseFwdSea2Row(rawRows: string[][], idx: JobIndex) {
       const linerBooking = cleanText(row1[7]);
       const localCust = cleanText(row1[8]);
       const pol = cleanText(row1[11]);
-      const commodity = cleanText(row1[14]);
       const loadingDate = excelDateToIso(cleanText(row1[14]));
+      const commodity = cleanText(row1[24]);
 
       const row2 = rawRows[r + 1] || [];
       const etaRaw = cleanText(row2[1]);
@@ -608,7 +609,7 @@ function parseTransportRows(rawRows: string[][]) {
     }
   }
 
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = todayBangkok();
 
   // หาคอลัมน์จากชื่อหัวตาราง (รองรับรายงาน Performance ที่มี Size Truck / Delivery By / Inv No.)
   // ถ้าไม่พบ ใช้ตำแหน่งคอลัมน์ของรูปแบบเดิม (examination_delivery.xls)
@@ -845,10 +846,15 @@ function parseSheetRows(
 
   const headerCols = rawRows[headerIdx].map((c) => cleanText(c).toUpperCase());
   const getColIdx = (names: string[]) => {
-    for (let i = 0; i < headerCols.length; i++) {
-      for (const n of names) {
-        if (headerCols[i].includes(n.toUpperCase())) return i;
-      }
+    for (const n of names) {
+      const target = n.toUpperCase();
+      const exact = headerCols.findIndex((h) => h === target);
+      if (exact >= 0) return exact;
+    }
+    for (const n of names) {
+      const target = n.toUpperCase();
+      const partial = headerCols.findIndex((h) => h.includes(target));
+      if (partial >= 0) return partial;
     }
     return -1;
   };
@@ -923,9 +929,6 @@ function parseSheetRows(
         declarationNo.toUpperCase()
       )
     ) {
-      if (!declTypeVal) {
-        // classified as declaration type, not declaration number
-      }
       declarationNo = "";
     }
 
@@ -1214,8 +1217,9 @@ export function parseUploadedExcelBuffer(
     } else {
       for (const r of rows) {
         const key = String(r.jobNo || "");
-        if (key && !seenKeys.has(key)) {
-          seenKeys.add(key);
+        const dedupKey = `${key}|${String(r.bl || "")}|${String(r.invoiceNo || "")}`;
+        if (key && !seenKeys.has(dedupKey)) {
+          seenKeys.add(dedupKey);
           allRows.push(r);
         }
       }

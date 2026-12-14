@@ -4,12 +4,21 @@
  * สร้างค่าด้วย: node scripts/hash-password.mjs <UserID> <Password>
  * hash = scrypt(password, salt, 64) เป็น hex · ใช้ใน route handler (Node runtime) เท่านั้น
  */
-import { scryptSync, timingSafeEqual } from "crypto";
+import { scrypt as scryptCb, timingSafeEqual } from "crypto";
+import { promisify } from "util";
+
+const scryptAsync = promisify(scryptCb);
 
 type UserRecord = { id: string; salt: string; hash: Buffer };
 
+let cachedRaw: string | undefined;
+let cachedUsers: UserRecord[] = [];
+
 function loadUsers(): UserRecord[] {
-  return (process.env.APP_USERS || "")
+  const raw = process.env.APP_USERS || "";
+  if (raw === cachedRaw) return cachedUsers;
+  cachedRaw = raw;
+  cachedUsers = raw
     .split(";")
     .map((s) => s.trim())
     .filter(Boolean)
@@ -19,16 +28,17 @@ function loadUsers(): UserRecord[] {
       if (eq < 1 || !salt || !hash) return [];
       return [{ id: entry.slice(0, eq).trim(), salt, hash: Buffer.from(hash, "hex") }];
     });
+  return cachedUsers;
 }
 
 // ใช้เปรียบเทียบเวลาเมื่อไม่พบ User ID เพื่อไม่ให้เดาได้ว่ามีบัญชีนี้หรือไม่จากเวลาตอบกลับ
 const DUMMY = { salt: "0".repeat(32), hash: Buffer.alloc(64) };
 
 /** คืน User ID ตามที่ตั้งไว้ (ตัวพิมพ์ตามต้นฉบับ) เมื่อรหัสผ่านถูก · User ID ไม่สนตัวพิมพ์เล็ก/ใหญ่ */
-export function checkCredentials(userId: string, password: string): string | null {
+export async function checkCredentials(userId: string, password: string): Promise<string | null> {
   const user = loadUsers().find((u) => u.id.toLowerCase() === userId.trim().toLowerCase());
   const ref = user ?? DUMMY;
-  const got = scryptSync(password, ref.salt, 64);
+  const got = (await scryptAsync(password, ref.salt, 64)) as Buffer;
   const ok = ref.hash.length === got.length && timingSafeEqual(ref.hash, got);
   return user && ok ? user.id : null;
 }

@@ -567,7 +567,7 @@ export default function FreightView({ dataset, onDatasetChange, showToast, initi
                           setExpanded(open ? null : r.jobNo);
                         }
                       }}
-                      className={`cursor-pointer hover:bg-slate-50 focus:outline-none focus-visible:bg-slate-50 ${open ? "bg-slate-50" : ""}`}
+                      className={`cursor-pointer hover:bg-slate-50 focus-visible:outline-none focus-visible:bg-slate-50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#073766] ${open ? "bg-slate-50" : ""}`}
                     >
                       <td className="pl-4 pr-2 py-2.5 text-slate-400">
                         {open ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}

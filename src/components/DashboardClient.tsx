@@ -73,10 +73,9 @@ import {
   Search,
   RefreshCw,
   FileSpreadsheet,
-  ExternalLink,
-  CheckCircle2,
   LogOut,
   History,
+  X,
 } from "lucide-react";
 
 /** ตัวกรองบนหัวคอลัมน์ของหน้าเงินทดรองจ่าย */
@@ -246,8 +245,11 @@ export default function DashboardClient({
 
   // id ของแถวที่เลือก (เลขงานซ้ำได้ จึงใช้ jobNo อย่างเดียวไม่พอ)
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
+  // ใช้ initialEdit เฉพาะการเปิดครั้งแรกจาก deep-link (?edit=1) แล้วรีเซ็ตทันทีเมื่อเปิดงานอื่นหรือปิด Drawer
+  const [drawerInitialEdit, setDrawerInitialEdit] = useState<boolean>(Boolean(initialEdit));
 
   const openJob = (jobNo: string, id?: string) => {
+    setDrawerInitialEdit(false);
     setSelectedJobNo(jobNo);
     setSelectedJobId(id ?? null);
   };
@@ -481,6 +483,16 @@ export default function DashboardClient({
    * ========================================================================== */
   return (
     <div className="min-h-screen grid grid-cols-1 lg:grid-cols-[260px_minmax(0,1fr)] bg-[#f5f6f8] text-[#102238]">
+      {/* Mobile sidebar backdrop */}
+      {sidebarOpen && (
+        <button
+          type="button"
+          aria-label="ปิดเมนู"
+          onClick={() => setSidebarOpen(false)}
+          className="fixed inset-0 z-40 bg-[#071a2f]/40 lg:hidden cursor-pointer"
+        />
+      )}
+
       {/* --------------------------------------------------------------------
        * SIDEBAR NAVIGATION (Perkin Navy Theme #071a2f)
        * -------------------------------------------------------------------- */}
@@ -492,7 +504,7 @@ export default function DashboardClient({
         <div className="p-5">
           {/* โลโก้บริษัท */}
           <div className="pb-5 border-b border-white/10">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center justify-between gap-2">
               <div className="bg-white rounded-[7px] px-3 py-1.5 shadow-sm inline-flex items-center">
                 <img
                   src="/assets/perkin-logo.png"
@@ -502,6 +514,14 @@ export default function DashboardClient({
                   className="h-7 w-auto object-contain"
                 />
               </div>
+              <button
+                type="button"
+                onClick={() => setSidebarOpen(false)}
+                aria-label="ปิดเมนู"
+                className="lg:hidden p-1.5 rounded-lg border border-white/15 text-slate-300 hover:bg-white/10 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
             <p className="text-[11.5px] font-medium text-[#bed0df] truncate mt-2.5">
               PERKIN LOGISTICS (THAILAND) CO.,LTD.
@@ -1208,10 +1228,17 @@ export default function DashboardClient({
     <JobDrawer
       selectedJob={selectedJob}
       sameNoJobs={sameNoJobs}
-      onSelectRow={(id) => setSelectedJobId(id)}
-      onClose={() => setSelectedJobNo(null)}
+      onSelectRow={(id) => {
+        setDrawerInitialEdit(false);
+        setSelectedJobId(id);
+      }}
+      onClose={() => {
+        setDrawerInitialEdit(false);
+        setSelectedJobNo(null);
+      }}
       onJobUpdated={handleJobUpdated}
       showToast={showToast}
+      initialEdit={drawerInitialEdit}
     />
 
     {/* --------------------------------------------------------------------

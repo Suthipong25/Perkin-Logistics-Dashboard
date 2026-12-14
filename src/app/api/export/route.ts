@@ -1,10 +1,14 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { DatabaseUnavailableError, bangkokStamp, buildWorkbook, loadExportData } from "@/lib/export-workbook";
+import { requireApiAccess } from "@/lib/api-auth";
 
 export const dynamic = "force-dynamic";
 
 /** ส่งออกข้อมูลปัจจุบันของระบบเป็นไฟล์ Excel (สร้างใหม่ทุกครั้ง) */
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const auth = await requireApiAccess(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const data = await loadExportData();
     const stamp = bangkokStamp();

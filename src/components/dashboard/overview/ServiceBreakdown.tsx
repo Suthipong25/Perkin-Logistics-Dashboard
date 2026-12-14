@@ -264,7 +264,7 @@ export function ServiceBreakdown({ monthFilter, stats }: ServiceBreakdownProps) 
             {stats.services.map((sv) => {
               return (
                 <div key={sv.key} className="space-y-1.5">
-                  <div className="grid grid-cols-[136px_1fr_72px] items-center gap-3.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-[136px_1fr_72px] items-center gap-2 sm:gap-3.5">
                     <div>
                       <div className="text-[15px] font-bold text-[#102238] leading-tight">
                         {sv.name}

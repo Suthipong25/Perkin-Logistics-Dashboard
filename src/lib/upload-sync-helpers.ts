@@ -3,7 +3,10 @@ import fsSync from "fs";
 import path from "path";
 import { execFile } from "child_process";
 import { JobRecord } from "@/types/dashboard";
-import { getJobs, getTransport } from "@/lib/data-store";
+import { isStageAdvance } from "@/lib/dashboard-helpers";
+import { stageOf } from "@/lib/stage-log";
+import crypto from "crypto";
+import { getJobs, getTransport, invalidateJobsCache } from "@/lib/data-store";
 
 /**
  * ค้นหา Path ของ Python script สำหรับรันงานประมวลผลพื้นหลังบนเครื่อง Local
@@ -67,7 +70,7 @@ export function mergeStagingJobRows(prev: any, incoming: any) {
     merged.customsStatus = incoming.customsStatus;
   }
 
-  // 3. สถานะงาน: สถานะ Completed / Job Complete ต้องไม่ถูกลดระดับกลับเป็น Job Booking
+  // 3. สถานะงาน: ขยับไปข้างหน้าเท่านั้น (Booking -> Control -> Waiting -> Completed) ไม่ลดระดับย้อนหลัง
   if (
     incoming.status === "Completed" ||
     incoming.statusDetail === "Job Complete" ||
@@ -81,9 +84,13 @@ export function mergeStagingJobRows(prev: any, incoming: any) {
     incoming.hasExplicitStatus &&
     incoming.status
   ) {
-    merged.status = incoming.status;
-    merged.statusDetail = incoming.statusDetail || merged.statusDetail;
-    merged.hasExplicitStatus = true;
+    const curStage = stageOf(merged.status, merged.statusDetail, merged.statusRaw);
+    const incStage = stageOf(incoming.status, incoming.statusDetail, incoming.statusRaw);
+    if (curStage === incStage || isStageAdvance(curStage, incStage)) {
+      merged.status = incoming.status;
+      merged.statusDetail = incoming.statusDetail || merged.statusDetail;
+      merged.hasExplicitStatus = true;
+    }
   }
 
   // 4. ข้อมูลสายเรือ/เที่ยวบิน/ตู้สินค้า: เสริมข้อมูลที่ขาดหาย
@@ -205,12 +212,19 @@ export async function syncJobsToLocalMirror(
     await fs.copyFile(jobsPath, backupPath).catch(() => {});
   }
 
+  await fs.mkdir(path.dirname(jobsPath), { recursive: true }).catch(() => {});
   const tmpPath = path.resolve(
     process.cwd(),
-    `data/jobs.json.tmp.${Date.now()}`
+    `data/jobs.json.tmp.${crypto.randomUUID()}`
   );
-  await fs.writeFile(tmpPath, JSON.stringify(mergedLocalJobs, null, 1), "utf-8");
-  await fs.rename(tmpPath, jobsPath);
+  try {
+    await fs.writeFile(tmpPath, JSON.stringify(mergedLocalJobs, null, 1), "utf-8");
+    await fs.rename(tmpPath, jobsPath);
+    invalidateJobsCache();
+  } catch (err) {
+    await fs.unlink(tmpPath).catch(() => {});
+    throw err;
+  }
 
   // Trigger SQLite local sync if available
   const sqliteScript = resolveScript("sqlite_db.py");
@@ -240,10 +254,21 @@ export async function syncTransportToLocalMirror(
 
   for (const t of tripsToUpsert) {
     const k = (t.tripNo || t.transportNo || "").trim().toUpperCase();
-    if (k) {
-      const ex = transMap.get(k);
-      if (ex) Object.assign(ex, t);
-      else transMap.set(k, t);
+    if (!k) continue;
+    const ex = transMap.get(k);
+    if (ex) {
+      // คงค่าเดิมที่ไม่ว่างไว้ และไม่ทับสถานะ 'ยกเลิก' (ตรงกับ COALESCE(NULLIF(...)) ใน Postgres)
+      for (const [field, val] of Object.entries(t)) {
+        if (val === undefined || val === null || (typeof val === "string" && val.trim() === "")) {
+          continue;
+        }
+        if (field === "status" && String(ex.status || "").trim() === "ยกเลิก") {
+          continue;
+        }
+        ex[field] = val;
+      }
+    } else {
+      transMap.set(k, { ...t });
     }
   }
 
@@ -259,12 +284,18 @@ export async function syncTransportToLocalMirror(
     await fs.copyFile(transportPath, backupPath).catch(() => {});
   }
 
+  await fs.mkdir(path.dirname(transportPath), { recursive: true }).catch(() => {});
   const tmpPath = path.resolve(
     process.cwd(),
-    `data/transport.json.tmp.${Date.now()}`
+    `data/transport.json.tmp.${crypto.randomUUID()}`
   );
-  await fs.writeFile(tmpPath, JSON.stringify(mergedTransport, null, 2), "utf-8");
-  await fs.rename(tmpPath, transportPath);
+  try {
+    await fs.writeFile(tmpPath, JSON.stringify(mergedTransport, null, 2), "utf-8");
+    await fs.rename(tmpPath, transportPath);
+  } catch (err) {
+    await fs.unlink(tmpPath).catch(() => {});
+    throw err;
+  }
 
   // Trigger SQLite local sync if available
   const sqliteScript = resolveScript("sqlite_db.py");

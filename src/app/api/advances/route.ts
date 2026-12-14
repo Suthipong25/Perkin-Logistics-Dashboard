@@ -8,23 +8,39 @@ import { fetchAdvancesFromPostgres, upsertAdvancesToPostgres } from "@/lib/db";
 import { advancesToSave, parseAdvanceReport, planAdvanceImport } from "@/lib/advance-parser";
 import type { AdvanceRecord } from "@/types/dashboard";
 import { withActivityLog } from "@/lib/activity-log";
+import { requireApiAccess } from "@/lib/api-auth";
 
 export const dynamic = "force-dynamic";
+
+const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
+const ALLOWED_EXT = /\.(xlsx?|csv)$/i;
 
 const brief = (list: AdvanceRecord[]) =>
   list.slice(0, 50).map(({ advNo, jobNo, customer, clearNo }) => ({ advNo, jobNo, customer, clearNo }));
 
 async function postHandler(req: NextRequest) {
+  const auth = await requireApiAccess(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const form = await req.formData();
     const file = form.get("file");
     if (!file || typeof file === "string") {
       return NextResponse.json({ ok: false, error: "ไม่พบไฟล์ที่อัปโหลด" }, { status: 400 });
     }
+    if (!ALLOWED_EXT.test(file.name)) {
+      return NextResponse.json({ ok: false, error: "รองรับเฉพาะไฟล์ .xls, .xlsx หรือ .csv" }, { status: 400 });
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      return NextResponse.json({ ok: false, error: "ไฟล์มีขนาดใหญ่เกิน 15 MB" }, { status: 413 });
+    }
 
     let incoming: AdvanceRecord[];
     try {
       const wb = XLSX.read(Buffer.from(await file.arrayBuffer()), { type: "buffer" });
+      if (!wb.SheetNames.length) {
+        return NextResponse.json({ ok: false, error: "ไม่พบชีตข้อมูลในไฟล์ Excel" }, { status: 400 });
+      }
       const rows = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[wb.SheetNames[0]], {
         header: 1,
         defval: "",
@@ -59,6 +75,7 @@ async function postHandler(req: NextRequest) {
       return NextResponse.json({
         ok: true,
         saved: false,
+        filename: file.name,
         summary,
         movedToCleared: brief(plan.movedToCleared),
         newRecords: brief([...plan.newUncleared, ...plan.newCleared]),
@@ -67,11 +84,20 @@ async function postHandler(req: NextRequest) {
 
     const res = await upsertAdvancesToPostgres(advancesToSave(plan));
     if (!res.success) {
-      return NextResponse.json({ ok: false, error: `บันทึกไม่สำเร็จ: ${res.error}` }, { status: 500 });
+      console.error("[ADVANCES] upsert failed:", res.error);
+      return NextResponse.json({ ok: false, error: "บันทึกข้อมูลไม่สำเร็จ กรุณาลองใหม่" }, { status: 500 });
     }
-    return NextResponse.json({ ok: true, saved: true, summary, advances: await fetchAdvancesFromPostgres() });
+    const refreshed = await fetchAdvancesFromPostgres();
+    return NextResponse.json({
+      ok: true,
+      saved: true,
+      filename: file.name,
+      summary,
+      advances: refreshed ?? existing,
+    });
   } catch (err) {
-    return NextResponse.json({ ok: false, error: `เกิดข้อผิดพลาด: ${(err as Error).message}` }, { status: 500 });
+    console.error("[ADVANCES] route error:", err);
+    return NextResponse.json({ ok: false, error: "เกิดข้อผิดพลาดระหว่างประมวลผลไฟล์" }, { status: 500 });
   }
 }
 

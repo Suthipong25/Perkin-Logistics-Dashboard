@@ -47,7 +47,9 @@ export async function loadExportData(): Promise<ExportData> {
     fetchTransportFromPostgres(),
     fetchAdvancesFromPostgres(),
   ]);
-  if (jobs === null || transport === null) throw new DatabaseUnavailableError();
+  if (jobs === null || transport === null || (process.env.VERCEL && advances === null)) {
+    throw new DatabaseUnavailableError();
+  }
   return {
     jobs,
     transport,
@@ -58,6 +60,13 @@ export async function loadExportData(): Promise<ExportData> {
 }
 
 const CELL_LIMIT = 32767;
+
+const FORMULA_PREFIX_RE = /^[=+\-@\t\r]/;
+
+function sanitizeCellString(s: string): string {
+  const safe = FORMULA_PREFIX_RE.test(s) ? `'${s}` : s;
+  return safe.slice(0, CELL_LIMIT);
+}
 
 function toSheet(records: object[]): XLSX.WorkSheet {
   const header: string[] = [];
@@ -74,7 +83,7 @@ function toSheet(records: object[]): XLSX.WorkSheet {
     const row: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(record)) {
       const flat = value !== null && typeof value === "object" ? JSON.stringify(value) : value;
-      row[key] = typeof flat === "string" ? flat.slice(0, CELL_LIMIT) : flat;
+      row[key] = typeof flat === "string" ? sanitizeCellString(flat) : flat;
     }
     return row;
   });

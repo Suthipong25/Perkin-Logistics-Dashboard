@@ -47,8 +47,12 @@ export function buildJobIndex(jobs: JobRecord[]): JobIndex {
   for (const j of jobs) {
     push(index.byNo, cleanJobKey(j.jobNo), j);
     push(index.byJoin, cleanJobKey(j.joinNo), j);
-    const bl = String(j.bl || j.hbl || "").trim().toUpperCase();
-    if (bl.length >= 5) push(index.byBl, bl, j);
+    for (const raw of [j.bl, j.mbl, j.hbl]) {
+      const upper = String(raw || "").trim().toUpperCase();
+      if (upper.length >= 5) push(index.byBl, upper, j);
+      const compact = norm(raw);
+      if (compact.length >= 5 && compact !== upper) push(index.byBl, compact, j);
+    }
   }
   return index;
 }

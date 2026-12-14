@@ -11,6 +11,12 @@ export async function POST(req: NextRequest) {
   const res = fromForm
     ? NextResponse.redirect(new URL("/login", req.url), 303)
     : NextResponse.json({ ok: true });
-  res.cookies.set(SESSION_COOKIE, "", { httpOnly: true, path: "/", maxAge: 0 });
+  res.cookies.set(SESSION_COOKIE, "", {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/",
+    maxAge: 0,
+  });
   return res;
 }

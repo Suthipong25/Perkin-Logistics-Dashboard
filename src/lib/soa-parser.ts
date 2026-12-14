@@ -68,8 +68,12 @@ export interface SoaAgentRow {
 }
 
 const round = (n: number) => Math.round(n * 100) / 100;
+const formatBangkokDate = (d: Date) =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok" }).format(d);
 const text = (v: unknown) =>
-  v instanceof Date ? v.toISOString().slice(0, 10) : String(v ?? "").replace(/\s+/g, " ").trim();
+  v instanceof Date ? formatBangkokDate(v) : String(v ?? "").replace(/\s+/g, " ").trim();
+const parseNum = (v: unknown) =>
+  typeof v === "number" ? v : Number(String(v ?? "").replace(/,/g, "").trim());
 
 /** "30.07.26" / "30.07.2026" → "2026-07-30" (รูปแบบอื่นคืนค่าเดิม) */
 function isoDmy(v: unknown): string {
@@ -112,7 +116,7 @@ export function parseRawData(rows: unknown[][]): SoaEntry[] {
     const docNo = text(r[c.doc]);
     if (!agent && !docNo) return;
     const type = text(r[c.type]).toUpperCase();
-    const amount = Number(r[c.amount]);
+    const amount = parseNum(r[c.amount]);
     const line = head.row + i + 2;
     if (type !== "CN" && type !== "DB" && type !== "PAID") {
       throw new Error(`RAW DATA แถว ${line}: ประเภทต้องเป็น CN, DB หรือ PAID (พบ "${type}")`);
@@ -147,7 +151,7 @@ export function parseForecast(rows: unknown[][]): SoaForecast[] {
       consignee: text(get(r, "CONSIGNEE")),
       etd: isoDmy(get(r, "ETD")),
       eta: isoDmy(get(r, "ETA")),
-      amount: Number(get(r, "AMOUNT")) || 0,
+      amount: parseNum(get(r, "AMOUNT")) || 0,
       currency: text(get(r, "CURRENCY")).toUpperCase(),
       sale: text(get(r, "SALE NAME")),
       docNo: text(get(r, "DB/CN")),
@@ -266,10 +270,15 @@ export function soaWarnings(data: SoaData, today: string): string[] {
       out.push(`${f.docNo}: ชื่อบริษัทไม่ตรงกัน — RAW DATA ${e.agent} / FORCAST ${f.agent}`);
     }
   }
-  const limit = new Date(Date.parse(today) + 45 * 86400000).toISOString().slice(0, 10);
-  for (const e of data.entries) {
-    if (/^\d{4}-\d{2}-\d{2}$/.test(e.paidDate) && e.paidDate > limit) {
-      out.push(`${e.docNo} (${e.jobNo}): วันที่ชำระ ${e.paidDate} อยู่ในอนาคต อาจพิมพ์ปีผิด`);
+  const parsedToday = Date.parse(today);
+  const limit = Number.isFinite(parsedToday)
+    ? new Date(parsedToday + 45 * 86400000).toISOString().slice(0, 10)
+    : null;
+  if (limit) {
+    for (const e of data.entries) {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(e.paidDate) && e.paidDate > limit) {
+        out.push(`${e.docNo} (${e.jobNo}): วันที่ชำระ ${e.paidDate} อยู่ในอนาคต อาจพิมพ์ปีผิด`);
+      }
     }
   }
   return Array.from(new Set(out));

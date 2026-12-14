@@ -31,6 +31,16 @@ const LABEL_COLOR: Record<string, string> = {
   total: "text-[#102238]",
 };
 
+function SortIcon({ sort, k }: { sort: OverviewSort; k: OverviewSort["key"] }) {
+  return sort.key !== k ? (
+    <ArrowUpDown className="w-3 h-3 text-slate-400" />
+  ) : sort.dir === "asc" ? (
+    <ArrowUp className="w-3 h-3" />
+  ) : (
+    <ArrowDown className="w-3 h-3" />
+  );
+}
+
 export default function SoaOverview({
   year,
   years,
@@ -55,8 +65,6 @@ export default function SoaOverview({
 }) {
   const sortBy = (key: OverviewSort["key"]) =>
     onSort({ key, dir: sort.key === key ? (sort.dir === "asc" ? "desc" : "asc") : key === "name" ? "asc" : "desc" });
-  const SortIcon = ({ k }: { k: OverviewSort["key"] }) =>
-    sort.key !== k ? <ArrowUpDown className="w-3 h-3 text-slate-400" /> : sort.dir === "asc" ? <ArrowUp className="w-3 h-3" /> : <ArrowDown className="w-3 h-3" />;
 
   return (
     <div className="p-4 space-y-6">
@@ -108,7 +116,7 @@ export default function SoaOverview({
                 sort.key === k ? "border-[#f56a22] bg-[#fff4ee] text-[#b4460f]" : "border-slate-200 bg-white text-slate-600"
               }`}
             >
-              {label} <SortIcon k={k} />
+              {label} <SortIcon sort={sort} k={k} />
               {sort.key === k && <span className="font-normal">{k === "name" ? (sort.dir === "asc" ? "A→Z" : "Z→A") : sort.dir === "desc" ? "มาก→น้อย" : "น้อย→มาก"}</span>}
             </button>
           ))}
@@ -120,7 +128,7 @@ export default function SoaOverview({
               second="Type"
               total={
                 <button type="button" onClick={() => sortBy("total")} className="inline-flex items-center gap-1 cursor-pointer">
-                  Total <SortIcon k="total" />
+                  Total <SortIcon sort={sort} k="total" />
                 </button>
               }
             />

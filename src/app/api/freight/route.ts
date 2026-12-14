@@ -9,20 +9,33 @@ import { getFreight, saveFreight } from "@/lib/data-store";
 import { fetchFreightFromPostgres, getDbPool, replaceFreightInPostgres } from "@/lib/db";
 import type { FreightDataset, FreightRecord } from "@/lib/freight-parser";
 import { withActivityLog } from "@/lib/activity-log";
+import { requireApiAccess } from "@/lib/api-auth";
 
 export const dynamic = "force-dynamic";
 
 const MODES = new Set(["SI", "SE", "AI", "AE"]);
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const auth = await requireApiAccess(req);
+  if (!auth.ok) return auth.response;
+
   const pg = await fetchFreightFromPostgres();
   const dataset = pg && pg.records.length > 0 ? pg : getFreight();
-  return NextResponse.json({ ok: true, source: pg && pg.records.length > 0 ? "postgres" : "file", ...dataset });
+  return NextResponse.json(
+    { ok: true, source: pg && pg.records.length > 0 ? "postgres" : "file", ...dataset },
+    { headers: { "Cache-Control": "no-store" } }
+  );
 }
 
 async function postHandler(req: NextRequest) {
+  const auth = await requireApiAccess(req);
+  if (!auth.ok) return auth.response;
+
   try {
-    const body = await req.json();
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== "object") {
+      return NextResponse.json({ ok: false, error: "รูปแบบ JSON ไม่ถูกต้อง" }, { status: 400 });
+    }
     const records: FreightRecord[] = Array.isArray(body?.records) ? body.records : [];
     const valid = records.filter((r) => r && typeof r.jobNo === "string" && r.jobNo.trim() !== "" && MODES.has(r.mode));
     if (valid.length === 0 || valid.length !== records.length) {
@@ -37,7 +50,8 @@ async function postHandler(req: NextRequest) {
     if (hasDb) {
       const res = await replaceFreightInPostgres(dataset);
       if (!res.success) {
-        return NextResponse.json({ ok: false, error: `บันทึกลงฐานข้อมูลไม่สำเร็จ: ${res.error}` }, { status: 500 });
+        console.error("[FREIGHT] postgres save failed:", res.error);
+        return NextResponse.json({ ok: false, error: "บันทึกลงฐานข้อมูลไม่สำเร็จ กรุณาลองใหม่" }, { status: 500 });
       }
     }
 
@@ -64,7 +78,8 @@ async function postHandler(req: NextRequest) {
       generatedAt: dataset.generatedAt,
     });
   } catch (err) {
-    return NextResponse.json({ ok: false, error: `บันทึกไม่สำเร็จ: ${(err as Error).message}` }, { status: 500 });
+    console.error("[FREIGHT] route error:", err);
+    return NextResponse.json({ ok: false, error: "บันทึกข้อมูล Freight ไม่สำเร็จ" }, { status: 500 });
   }
 }
 

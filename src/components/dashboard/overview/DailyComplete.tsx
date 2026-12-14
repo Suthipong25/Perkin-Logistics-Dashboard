@@ -56,18 +56,7 @@ export function DailyCompleteCard({
 
   return (
     <div
-      role="button"
-      tabIndex={0}
-      aria-pressed={active}
-      aria-label={`ปิดงานวันนี้ ${todayCount} งาน · ${hint}`}
-      onClick={() => onSelectDay(active ? null : today)}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          onSelectDay(active ? null : today);
-        }
-      }}
-      className={`w-full bg-white rounded-xl p-5 shadow-xs flex flex-col justify-between card-hover-lift animate-fade-in-up [animation-delay:240ms] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 border-2 ${
+      className={`w-full bg-white rounded-xl p-5 shadow-xs flex flex-col justify-between card-hover-lift animate-fade-in-up [animation-delay:240ms] border-2 transition-[border-color,background-color] duration-150 ${
         active ? "border-emerald-600 bg-emerald-50/40" : "border-emerald-500/70 hover:border-emerald-600"
       }`}
     >
@@ -77,20 +66,26 @@ export function DailyCompleteCard({
       </div>
 
       <div className="mt-2 flex items-end gap-4">
-        <div className="shrink-0">
+        <button
+          type="button"
+          aria-pressed={active}
+          aria-label={`ปิดงานวันนี้ ${todayCount} งาน · ${hint}`}
+          onClick={() => onSelectDay(active ? null : today)}
+          className="shrink-0 text-left rounded-lg -m-1 p-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+        >
           <div className="text-[38px] font-extrabold leading-tight tracking-tight num text-[#0c2340]">
             {fmtNum(todayCount)}
           </div>
           <div
-            className={`text-xs font-semibold flex items-center gap-1 ${
+            className={`text-xs font-semibold flex items-center gap-1 num ${
               diff > 0 ? "text-emerald-700" : diff < 0 ? "text-rose-600" : "text-slate-500"
             }`}
           >
             {diff > 0 ? <TrendingUp className="w-3.5 h-3.5" /> : diff < 0 ? <TrendingDown className="w-3.5 h-3.5" /> : null}
             {diff === 0 ? "เท่าเมื่อวาน" : `${diff > 0 ? "+" : ""}${fmtNum(diff)} จากเมื่อวาน`}
           </div>
-          <div className="text-[11px] text-slate-400 mt-0.5">เดือนนี้ {fmtNum(monthTotal)} งาน</div>
-        </div>
+          <div className="text-[11px] text-slate-400 mt-0.5 num">เดือนนี้ {fmtNum(monthTotal)} งาน</div>
+        </button>
 
         <div className="flex-1 min-w-0">
           <div className="flex items-end gap-[3px] h-[52px]" onMouseLeave={() => setHover(null)}>
@@ -102,14 +97,13 @@ export function DailyCompleteCard({
                 <button
                   key={d}
                   type="button"
+                  aria-pressed={isSel}
                   aria-label={`${fmtDayShort(d)} ปิด ${v} งาน`}
                   onMouseEnter={() => setHover(d)}
                   onFocus={() => setHover(d)}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onSelectDay(isSel ? null : d);
-                  }}
-                  className={`flex-1 rounded-t-[2px] transition-colors cursor-pointer ${
+                  onBlur={() => setHover(null)}
+                  onClick={() => onSelectDay(isSel ? null : d)}
+                  className={`flex-1 rounded-t-[2px] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 ${
                     isSel ? "bg-[#0c2340]" : isToday ? "bg-emerald-700" : "bg-emerald-200 hover:bg-emerald-500"
                   }`}
                   style={{ height: `${Math.max(3, Math.round((v / max) * 52))}px` }}
@@ -156,11 +150,19 @@ export function DailyCompletePanel({
   const [open, setOpen] = useState(true);
 
   useEffect(() => {
-    if (localStorage.getItem(OPEN_KEY) === "0") setOpen(false);
+    try {
+      if (localStorage.getItem(OPEN_KEY) === "0") setOpen(false);
+    } catch {
+      /* ignore restricted storage */
+    }
   }, []);
   const toggle = () => {
     setOpen((o) => {
-      localStorage.setItem(OPEN_KEY, o ? "0" : "1");
+      try {
+        localStorage.setItem(OPEN_KEY, o ? "0" : "1");
+      } catch {
+        /* ignore restricted storage */
+      }
       return !o;
     });
   };
@@ -271,8 +273,11 @@ export function DailyCompletePanel({
                       </span>
                       <span className="font-bold num text-[#0c2340]">{fmtNum(stat.total)}</span>
                       <span className="flex flex-wrap gap-1 min-w-0">
-                        {SERVICE_ORDER.filter((c) => stat.byService[c]).map((c) => (
-                          <span key={c} className="text-[11px] font-mono px-1.5 py-px rounded bg-slate-100 text-slate-600 whitespace-nowrap">
+                        {[
+                          ...SERVICE_ORDER.filter((c) => stat.byService[c]),
+                          ...Object.keys(stat.byService).filter((c) => !SERVICE_ORDER.includes(c) && stat.byService[c]),
+                        ].map((c) => (
+                          <span key={c} className="text-[11px] font-mono px-1.5 py-px rounded bg-slate-100 text-slate-600 whitespace-nowrap num">
                             {c} {stat.byService[c]}
                           </span>
                         ))}

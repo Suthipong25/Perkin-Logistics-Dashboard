@@ -33,21 +33,26 @@ export default function ActivityLogView() {
   const [action, setAction] = useState("");
   const [onlyFailed, setOnlyFailed] = useState(false);
 
-  async function load() {
+  const load = async (signal?: AbortSignal) => {
     setLoading(true);
     try {
-      const d = await fetch("/api/activity", { cache: "no-store" }).then((r) => r.json());
-      if (!d.ok) throw new Error(d.error || "โหลดประวัติไม่สำเร็จ");
+      const r = await fetch("/api/activity", { cache: "no-store", signal });
+      const d = await r.json().catch(() => ({}));
+      if (signal?.aborted) return;
+      if (!r.ok || !d.ok) throw new Error(d.error || `โหลดประวัติไม่สำเร็จ (HTTP ${r.status})`);
       setRows(d.rows);
       setError("");
     } catch (err) {
+      if (signal?.aborted) return;
       setError((err as Error).message);
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
-  }
+  };
   useEffect(() => {
-    load();
+    const controller = new AbortController();
+    load(controller.signal);
+    return () => controller.abort();
   }, []);
 
   const users = useMemo(() => Array.from(new Set(rows.map((r) => r.userId).filter(Boolean))).sort(), [rows]);
@@ -74,7 +79,7 @@ export default function ActivityLogView() {
         <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 cursor-pointer">
           <input type="checkbox" checked={onlyFailed} onChange={(e) => setOnlyFailed(e.target.checked)} /> เฉพาะที่ไม่สำเร็จ
         </label>
-        <button type="button" onClick={load} disabled={loading} className="ml-auto h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer">
+        <button type="button" onClick={() => load()} disabled={loading} className="ml-auto h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer">
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} /> รีเฟรช
         </button>
       </div>

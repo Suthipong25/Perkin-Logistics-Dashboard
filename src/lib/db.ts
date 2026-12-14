@@ -17,7 +17,11 @@ export function getDbPool(): Pool | null {
       connectionString: connStr,
       ssl: { rejectUnauthorized: false },
       max: 10,
+      connectionTimeoutMillis: 10000,
       idleTimeoutMillis: 30000,
+    });
+    pool.on("error", (err) => {
+      console.error("[DB] Idle cloud pool client error:", err.message);
     });
   }
   return pool;
@@ -34,27 +38,34 @@ export function getLocalDbPool(): Pool | null {
       idleTimeoutMillis: 30000,
       max: 5,
     });
+    localPool.on("error", (err) => {
+      console.warn("[DB] Idle local pool client error:", err.message);
+    });
   }
   return localPool;
 }
 
-function sanitizeDate(d: any): string | null {
+function sanitizeDate(d: unknown): string | null {
   if (!d) return null;
   const s = String(d).trim();
   if (!s || s === "null" || s === "undefined") return null;
   const m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
   if (m) {
-    const y = parseInt(m[1], 10);
+    let y = parseInt(m[1], 10);
+    if (y > 2400) y -= 543;
     const mo = parseInt(m[2], 10);
     const day = parseInt(m[3], 10);
     if (y >= 1990 && y <= 2050 && mo >= 1 && mo <= 12 && day >= 1 && day <= 31) {
-      return `${y}-${String(mo).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+      const check = new Date(Date.UTC(y, mo - 1, day));
+      if (check.getUTCFullYear() === y && check.getUTCMonth() === mo - 1 && check.getUTCDate() === day) {
+        return `${y}-${String(mo).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+      }
     }
   }
   return null;
 }
 
-function sanitizeNum(n: any): number | null {
+function sanitizeNum(n: unknown): number | null {
   if (n === null || n === undefined || n === "") return null;
   const num = Number(n);
   return isNaN(num) ? null : num;
@@ -337,10 +348,17 @@ export async function updateJobInPostgres(
     effectivePatch.consignee = effectivePatch.customer;
   }
 
+  const DATE_PATCH_KEYS = new Set([
+    "etd", "eta", "jobDate", "draftDate", "customsDate", "doDate", "clearDate", "advanceDate",
+  ]);
   for (const [key, val] of Object.entries(effectivePatch)) {
     if (key in fieldMap) {
       setClauses.push(`${fieldMap[key]} = $${paramIdx++}`);
-      values.push(val === "" ? null : val);
+      if (DATE_PATCH_KEYS.has(key)) {
+        values.push(sanitizeDate(val));
+      } else {
+        values.push(val === "" ? null : val);
+      }
     }
   }
 
@@ -402,7 +420,7 @@ export async function updateJobInPostgres(
       await client.query("COMMIT");
       return true;
     } catch (err) {
-      await client.query("ROLLBACK");
+      await client.query("ROLLBACK").catch(() => {});
       console.error("[DB] update error:", err);
       return false;
     } finally {
@@ -545,7 +563,7 @@ async function executeJobsUpsertOnPool(poolInstance: Pool, jobs: JobRecord[], ch
     await client.query("COMMIT");
     return totalProcessed;
   } catch (err) {
-    await client.query("ROLLBACK");
+    await client.query("ROLLBACK").catch(() => {});
     throw err;
   } finally {
     client.release();
@@ -560,8 +578,13 @@ export async function upsertJobsToPostgres(
   if (!p) return { success: false, total: 0, error: "No DATABASE_URL configured" };
 
   try {
-    // อ่านสถานะเดิมก่อนบันทึก เพื่อเก็บ log การเปลี่ยนสถานะ (ไม่ให้ log ทำให้การบันทึกล้ม)
-    const keyed = jobs.map((j, idx) => ({ key: jobRowId(j, idx), stage: classifyJob(j) }));
+    // อ่านสถานะเดิมก่อนบันทึก เพื่อเก็บ log การเปลี่ยนสถานะ (deduplicate ตาม jobRowId ก่อนกัน log ซ้ำ)
+    const keyedMap = new Map<string, { key: string; stage: ReturnType<typeof classifyJob> }>();
+    jobs.forEach((j, idx) => {
+      const key = jobRowId(j, idx);
+      keyedMap.set(key, { key, stage: classifyJob(j) });
+    });
+    const keyed = Array.from(keyedMap.values());
     const before = await fetchJobStages(p, keyed.map((k) => k.key)).catch((err) => {
       console.warn("[DB] stage log read warning:", err?.message);
       return null;
@@ -596,21 +619,29 @@ const TRANSPORT_COLS = [
   "join_no", "delivery_by", "delivery_request_date", "delivery_actual_date", "invoice_no"
 ];
 
-/** คอลัมน์ที่เพิ่มสำหรับรายงาน Transport Performance (sql/migrations/2026-12-10_transport_invoice_fields.sql) — เพิ่มอย่างเดียว รันซ้ำได้ */
+/** ตรวจคอลัมน์ Transport Performance แบบ read-only ก่อน (หลีกเลี่ยง ALTER TABLE ACCESS EXCLUSIVE lock ทุก cold start) */
+const EXTRA_TRANSPORT_COLS = ["join_no", "delivery_by", "delivery_request_date", "delivery_actual_date", "invoice_no"];
 const transportSchemaReady = new WeakMap<Pool, Promise<void>>();
 function ensureTransportColumns(poolInstance: Pool): Promise<void> {
   let ready = transportSchemaReady.get(poolInstance);
   if (!ready) {
     ready = poolInstance
-      .query(`
-        ALTER TABLE public.transport_trips
-          ADD COLUMN IF NOT EXISTS join_no TEXT,
-          ADD COLUMN IF NOT EXISTS delivery_by TEXT,
-          ADD COLUMN IF NOT EXISTS delivery_request_date TEXT,
-          ADD COLUMN IF NOT EXISTS delivery_actual_date TEXT,
-          ADD COLUMN IF NOT EXISTS invoice_no TEXT;
-      `)
-      .then(() => undefined)
+      .query(
+        `SELECT column_name FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = 'transport_trips' AND column_name = ANY($1::text[])`,
+        [EXTRA_TRANSPORT_COLS]
+      )
+      .then(async (res) => {
+        if (res.rows.length >= EXTRA_TRANSPORT_COLS.length) return;
+        await poolInstance.query(`
+          ALTER TABLE public.transport_trips
+            ADD COLUMN IF NOT EXISTS join_no TEXT,
+            ADD COLUMN IF NOT EXISTS delivery_by TEXT,
+            ADD COLUMN IF NOT EXISTS delivery_request_date TEXT,
+            ADD COLUMN IF NOT EXISTS delivery_actual_date TEXT,
+            ADD COLUMN IF NOT EXISTS invoice_no TEXT;
+        `);
+      })
       .catch((err) => {
         transportSchemaReady.delete(poolInstance);
         throw err;
@@ -703,7 +734,7 @@ async function executeTransportUpsertOnPool(poolInstance: Pool, trips: any[], ch
     await client.query("COMMIT");
     return totalProcessed;
   } catch (err) {
-    await client.query("ROLLBACK");
+    await client.query("ROLLBACK").catch(() => {});
     throw err;
   } finally {
     client.release();
@@ -782,18 +813,20 @@ export async function replaceFreightInPostgres(
         .filter((r) => r.data && typeof r.data === "object")
         .map((r) => [`${FREIGHT_ROW_PREFIX}${r.job_no}`, freightStage(r.data as FreightRecord)] as const)
     );
+    // Deduplicate by primary key `job_no` before chunked ON CONFLICT DO UPDATE
+    const uniqueRecords = Array.from(new Map(dataset.records.map((r) => [r.jobNo, r])).values());
     const stageChanges = diffStages(
       beforeStages,
-      dataset.records.map((r) => ({ key: `${FREIGHT_ROW_PREFIX}${r.jobNo}`, stage: freightStage(r) })),
+      uniqueRecords.map((r) => ({ key: `${FREIGHT_ROW_PREFIX}${r.jobNo}`, stage: freightStage(r) })),
       "freight_upload"
     );
     const CHUNK = 200;
-    for (let i = 0; i < dataset.records.length; i += CHUNK) {
-      const chunk = dataset.records.slice(i, i + CHUNK);
+    for (let i = 0; i < uniqueRecords.length; i += CHUNK) {
+      const chunk = uniqueRecords.slice(i, i + CHUNK);
       const values: unknown[] = [];
       const rows = chunk.map((r, k) => {
         const b = k * 6;
-        values.push(r.jobNo, r.mode, r.jobDate || null, r.customer || null, r.status || null, JSON.stringify(r));
+        values.push(r.jobNo, r.mode, sanitizeDate(r.jobDate), r.customer || null, r.status || null, JSON.stringify(r));
         return `($${b + 1}, $${b + 2}, $${b + 3}::date, $${b + 4}, $${b + 5}, $${b + 6}::jsonb, now())`;
       });
       await client.query(
@@ -806,15 +839,15 @@ export async function replaceFreightInPostgres(
       );
     }
     await client.query(`DELETE FROM public.freight_jobs WHERE NOT (job_no = ANY($1::text[]))`, [
-      dataset.records.map((r) => r.jobNo),
+      uniqueRecords.map((r) => r.jobNo),
     ]);
     await client.query(`INSERT INTO public.freight_imports (sources, job_count) VALUES ($1::text[], $2)`, [
       dataset.sources,
-      dataset.records.length,
+      uniqueRecords.length,
     ]);
     await insertStageChanges(client, stageChanges);
     await client.query("COMMIT");
-    return { success: true, total: dataset.records.length };
+    return { success: true, total: uniqueRecords.length };
   } catch (err: any) {
     if (client) await client.query("ROLLBACK").catch(() => {});
     console.error("[DB] replaceFreightInPostgres error:", err);
@@ -836,7 +869,7 @@ const ADVANCE_COLUMNS: Array<[string, (r: AdvanceRecord) => unknown]> = [
   ["customer", (r) => r.customer],
   ["pay_to", (r) => r.payTo],
   ["branch", (r) => r.branch],
-  ["adv_date", (r) => r.advDate || null],
+  ["adv_date", (r) => sanitizeDate(r.advDate)],
   ["amount", (r) => r.amount],
   ["company_receipt", (r) => r.companyReceipt || 0],
   ["customer_receipt", (r) => r.customerReceipt || 0],
@@ -844,7 +877,7 @@ const ADVANCE_COLUMNS: Array<[string, (r: AdvanceRecord) => unknown]> = [
   ["cleared", (r) => r.cleared],
   ["diff", (r) => r.diff || 0],
   ["clear_no", (r) => r.clearNo || ""],
-  ["clear_date", (r) => r.clearDate || null],
+  ["clear_date", (r) => sanitizeDate(r.clearDate)],
   ["rec_pay_doc_no", (r) => r.recPayDocNo || ""],
   ["status_raw", (r) => r.statusRaw || ""],
   ["batch_adv_no", (r) => r.batchAdvNo || ""],
@@ -868,10 +901,11 @@ export async function upsertAdvancesToPostgres(
     await client.query("BEGIN");
     const names = ADVANCE_COLUMNS.map(([n]) => n);
     const updates = names.filter((n) => n !== "adv_no").map((n) => `${n} = EXCLUDED.${n}`).join(", ");
+    const uniqueRecords = Array.from(new Map(records.map((r) => [r.advNo, r])).values());
     let total = 0;
-    for (let i = 0; i < records.length; i += 200) {
+    for (let i = 0; i < uniqueRecords.length; i += 200) {
       const values: unknown[] = [];
-      const rows = records.slice(i, i + 200).map(
+      const rows = uniqueRecords.slice(i, i + 200).map(
         (r) =>
           `(${ADVANCE_COLUMNS.map(([, get]) => {
             values.push(get(r));

@@ -52,9 +52,9 @@ export async function insertStageChanges(db: Pool | PoolClient, changes: StageCh
     const chunk = changes.slice(i, i + CHUNK);
     const values: unknown[] = [];
     const rows = chunk.map((c, k) => {
-      const b = k * 4;
-      values.push(c.key, c.prev, c.next, c.source);
-      return `($${b + 1}, '${STAGE_FIELD}', $${b + 2}, $${b + 3}, $${b + 4}, CURRENT_TIMESTAMP)`;
+      const b = k * 5;
+      values.push(c.key, STAGE_FIELD, c.prev, c.next, c.source);
+      return `($${b + 1}, $${b + 2}, $${b + 3}, $${b + 4}, $${b + 5}, CURRENT_TIMESTAMP)`;
     });
     await db.query(
       `INSERT INTO public.job_history (job_no, field_name, old_value, new_value, source_file, changed_at)

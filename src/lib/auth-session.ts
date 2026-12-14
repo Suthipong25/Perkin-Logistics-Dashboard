@@ -20,6 +20,11 @@ const fromB64url = (s: string) => {
   return Uint8Array.from(bin, (c) => c.charCodeAt(0));
 };
 
+export function isSessionSecretValid(): boolean {
+  const secret = process.env.AUTH_SESSION_SECRET;
+  return typeof secret === "string" && secret.length >= 32;
+}
+
 async function hmacKey() {
   const secret = process.env.AUTH_SESSION_SECRET;
   if (!secret || secret.length < 32) throw new Error("AUTH_SESSION_SECRET ต้องยาวอย่างน้อย 32 ตัวอักษร");
@@ -35,8 +40,14 @@ export async function createSession(user: string): Promise<string> {
 /** คืนชื่อผู้ใช้เมื่อ cookie ถูกต้องและยังไม่หมดอายุ ไม่เช่นนั้นคืน null */
 export async function verifySession(token: string | undefined): Promise<string | null> {
   if (!token) return null;
-  const [body, sig] = token.split(".");
+  const parts = token.split(".");
+  if (parts.length !== 2) return null;
+  const [body, sig] = parts;
   if (!body || !sig) return null;
+  if (!isSessionSecretValid()) {
+    console.error("[auth] AUTH_SESSION_SECRET missing or shorter than 32 characters");
+    return null;
+  }
   try {
     const ok = await crypto.subtle.verify("HMAC", await hmacKey(), fromB64url(sig), enc.encode(body));
     if (!ok) return null;

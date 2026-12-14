@@ -8,6 +8,9 @@ import {
   getDbPool,
 } from "@/lib/db";
 import { withActivityLog } from "@/lib/activity-log";
+import { requireApiAccess, safeDecodeParam } from "@/lib/api-auth";
+
+export const dynamic = "force-dynamic";
 
 const SHEET_COLUMN_MAP: Record<
   string,
@@ -100,24 +103,45 @@ const SHEET_COLUMN_MAP: Record<
 };
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: { jobNo: string } }
 ) {
-  const jobNo = decodeURIComponent(params.jobNo);
-  const currentJob =
-    (await fetchJobByNoFromPostgres(jobNo)) ||
-    getJobs().find((j) => j.jobNo === jobNo);
+  const auth = await requireApiAccess(req);
+  if (!auth.ok) return auth.response;
+
+  const jobNo = safeDecodeParam(params.jobNo);
+  if (!jobNo) {
+    return NextResponse.json({ ok: false, error: "หมายเลขงานไม่ถูกต้อง" }, { status: 400 });
+  }
+  const requestedId = req.nextUrl.searchParams.get("id");
+  let currentJob = null;
+  if (requestedId) {
+    const pgRows = await fetchJobRowsByNoFromPostgres(jobNo);
+    const list = pgRows && pgRows.length > 0 ? pgRows : getJobs().filter((j) => j.jobNo === jobNo);
+    currentJob = list.find((j) => String(j.id) === requestedId) || null;
+  } else {
+    currentJob =
+      (await fetchJobByNoFromPostgres(jobNo)) ||
+      getJobs().find((j) => j.jobNo === jobNo) ||
+      null;
+  }
   if (!currentJob) {
     return NextResponse.json({ error: "ไม่พบหมายเลขงานนี้" }, { status: 404 });
   }
-  return NextResponse.json({ ok: true, job: currentJob });
+  return NextResponse.json({ ok: true, job: currentJob }, { headers: { "Cache-Control": "no-store" } });
 }
 
 async function patchHandler(
   req: NextRequest,
   { params }: { params: { jobNo: string } }
 ) {
-  const jobNo = decodeURIComponent(params.jobNo);
+  const auth = await requireApiAccess(req);
+  if (!auth.ok) return auth.response;
+
+  const jobNo = safeDecodeParam(params.jobNo);
+  if (!jobNo) {
+    return NextResponse.json({ ok: false, error: "หมายเลขงานไม่ถูกต้อง" }, { status: 400 });
+  }
   const body = await req.json().catch(() => null);
   if (!body || typeof body !== "object") {
     return NextResponse.json({ ok: false, error: "รูปแบบข้อมูลไม่ถูกต้อง" }, { status: 400 });
@@ -144,10 +168,8 @@ async function patchHandler(
   }
   const rowId = currentJob.id ? String(currentJob.id) : undefined;
 
-  // 2. ฟิลด์ที่แก้ได้ (ยังไม่มีระบบ auth จึงไม่เชื่อ role จาก client และไม่เปิดให้แก้ customer/consignee)
-
-  // Whitelist ฟิลด์ที่อนุญาตให้แก้ไขผ่านหน้าเว็บ (ไม่รวม status / statusDetail / statusRaw เพราะสถานะจะเปลี่ยนเฉพาะเมื่ออัปโหลดไฟล์เอกสารเท่านั้น)
-  const allowedKeys = [
+  // 2. Whitelist ฟิลด์ที่อนุญาตให้แก้ไขผ่านหน้าเว็บ (ไม่รวม status / statusDetail / statusRaw และไม่เปิดให้แก้ customer/consignee)
+  const stringKeys = [
     "bl",
     "mbl",
     "hbl",
@@ -162,26 +184,38 @@ async function patchHandler(
     "doDate",
     "clearDate",
     "advanceDate",
+    "updateStatus",
+    "remark",
+  ] as const;
+  const boolKeys = [
     "draftCustoms",
     "advanceDoc",
     "doReleased",
     "customsFiled",
     "cleared",
-    "updateStatus",
-    "remark",
-  ];
+  ] as const;
 
-  const sanitizedPatch: Record<string, any> = {};
-  for (const k of allowedKeys) {
-    if (body[k] !== undefined) {
-      sanitizedPatch[k] = body[k];
+  const sanitizedPatch: Record<string, string | boolean | null> = {};
+  for (const k of stringKeys) {
+    const val = (body as Record<string, unknown>)[k];
+    if (val === undefined) continue;
+    if (val !== null && typeof val !== "string") {
+      return NextResponse.json({ ok: false, error: `ค่าของฟิลด์ ${k} ไม่ถูกต้อง` }, { status: 400 });
     }
+    sanitizedPatch[k] = val === null ? null : val.slice(0, 1000);
+  }
+  for (const k of boolKeys) {
+    const val = (body as Record<string, unknown>)[k];
+    if (val === undefined) continue;
+    if (typeof val !== "boolean") {
+      return NextResponse.json({ ok: false, error: `ค่าของฟิลด์ ${k} ไม่ถูกต้อง` }, { status: 400 });
+    }
+    sanitizedPatch[k] = val;
   }
 
-  // 3. จัดการเลข version (Last-Write-Wins: อนุญาตให้ผู้ใช้ทุกคนบันทึกได้ทันทีเสมอ ไม่บล็อกด้วย 409 Conflict)
+  // 3. จัดการเลข version บนฝั่งเซิร์ฟเวอร์เท่านั้น (Last-Write-Wins)
   const currentVersion = (currentJob as { version?: number }).version || 1;
-  const nextVersion =
-    Math.max(currentVersion, Number(body.expectedVersion) || 1) + 1;
+  const nextVersion = currentVersion + 1;
 
   // 4. บันทึกลง PostgreSQL ก่อน — ถ้าบันทึกไม่ได้ต้องแจ้ง error ห้ามตอบว่าสำเร็จ
   const dbRequired = Boolean(process.env.VERCEL) || Boolean(getDbPool());
@@ -284,5 +318,5 @@ async function patchHandler(
 }
 
 export const PATCH = withActivityLog("แก้ไข Job", patchHandler, {
-  extra: (ctx) => ({ jobNo: decodeURIComponent(ctx.params.jobNo) }),
+  extra: (ctx) => ({ jobNo: safeDecodeParam(ctx.params.jobNo) ?? ctx.params.jobNo }),
 });

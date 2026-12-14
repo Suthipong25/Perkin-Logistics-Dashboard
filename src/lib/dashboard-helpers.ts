@@ -20,6 +20,7 @@
  */
 
 import { JobRecord, ServiceKey, TransportRecord } from "@/types/dashboard";
+import { todayBangkok } from "@/lib/completion";
 
 /* ============================================================================
  * 1. SERVICES & METADATA CONFIGURATION
@@ -74,8 +75,10 @@ export function fmtNum(n: number | null | undefined): string {
  */
 export function isValidIso(iso: string | null | undefined): iso is string {
   if (!iso || !/^\d{4}-\d{2}-\d{2}/.test(iso)) return false;
-  const y = Number(iso.slice(0, 4));
-  return y >= 2000 && y <= 2100;
+  const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
+  if (y < 2000 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return false;
+  const check = new Date(Date.UTC(y, m - 1, d));
+  return check.getUTCFullYear() === y && check.getUTCMonth() === m - 1 && check.getUTCDate() === d;
 }
 
 /**
@@ -91,8 +94,9 @@ export function fmtDate(iso: string | null | undefined): string {
  * จัดรูปแบบเดือน ISO YYYY-MM เป็น "เดือนย่อ ปีสั้น" เช่น "ต.ค. 26"
  */
 export function fmtMonth(iso: string | null | undefined): string {
-  if (!iso) return "—";
+  if (!iso || !/^\d{4}-\d{2}$/.test(iso)) return "—";
   const [y, m] = iso.split("-").map(Number);
+  if (m < 1 || m > 12) return "—";
   return `${MONTHS[m - 1]} ${String(y).slice(2)}`;
 }
 
@@ -248,7 +252,8 @@ export function daysOpen(job: JobRecord): number | null {
  * ตรวจสอบว่างานยังอยู่ระหว่างดำเนินงานหรือไม่ (สถานะไม่ใช่ Completed หรือ Cancelled)
  */
 export function isOpen(job: JobRecord): boolean {
-  return job.status === "In Progress" || job.status === "Booking";
+  const stage = classifyJob(job);
+  return stage !== "Completed" && stage !== "Cancelled";
 }
 
 /**
@@ -497,12 +502,6 @@ export const tripDay = (t: TransportRecord) => String(t.deliverDate || t.deliver
 
 export type TransportStatus = "Booking" | "Control" | "Complete" | "Cancelled";
 
-/** วันที่วันนี้ตามเวลาเครื่อง (YYYY-MM-DD) */
-function localTodayIso(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-
 /** วันส่งที่ใช้ตัดสถานะ: Delivery Request Date → Delivery Actually Date → วันส่งเดิม */
 export function transportDeliveryDate(t: TransportRecord): string {
   const d = t.deliveryRequestDate || t.deliveryActualDate || t.deliverDate || t.deliver || "";
@@ -521,7 +520,7 @@ export function hasTransportInvoice(t: TransportRecord): boolean {
  *  - Control   = ถึงวันส่งแล้ว แต่ยังไม่ออกใบแจ้งหนี้
  *  - Cancelled = ยกเลิก (บันทึกไว้ในสถานะเดิม)
  */
-export function transportStatus(t: TransportRecord, today: string = localTodayIso()): TransportStatus {
+export function transportStatus(t: TransportRecord, today: string = todayBangkok()): TransportStatus {
   const s = String(t.status || "");
   if (s.includes("ยกเลิก") || /cancel/i.test(s)) return "Cancelled";
   if (hasTransportInvoice(t)) return "Complete";

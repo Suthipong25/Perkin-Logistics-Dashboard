@@ -34,10 +34,24 @@ import {
 import { AMBIGUOUS_NOTE, TEMPORARY_JOB_NOTE, buildJobIndex, isTemporaryJob, resolveByKeys } from "@/lib/job-match";
 import { tripStage } from "@/lib/dashboard-helpers";
 import { withActivityLog } from "@/lib/activity-log";
+import { requireApiAccess } from "@/lib/api-auth";
+import { dataAccess } from "@/lib/permissions";
 
 export const dynamic = "force-dynamic";
 
 const IS_VERCEL = Boolean(process.env.VERCEL);
+const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
+const MAX_JSON_ITEMS = 10000;
+
+function isValidJobItem(v: unknown): v is JobRecord {
+  return Boolean(v && typeof v === "object" && typeof (v as JobRecord).jobNo === "string" && (v as JobRecord).jobNo.trim() !== "");
+}
+
+function isValidTripItem(v: unknown): v is TransportRecord {
+  if (!v || typeof v !== "object") return false;
+  const t = v as TransportRecord;
+  return Boolean((typeof t.tripNo === "string" && t.tripNo.trim()) || (typeof t.transportNo === "string" && t.transportNo.trim()));
+}
 
 /** ถ้าอยู่บน Vercel หรือตั้งค่าฐานข้อมูลไว้ การบันทึกลง DB ล้มเหลว = บันทึกไม่สำเร็จ */
 const isDbRequired = () => IS_VERCEL || Boolean(getDbPool());
@@ -53,6 +67,10 @@ async function getCurrentTransport(): Promise<TransportRecord[]> {
 }
 
 async function postHandler(req: NextRequest) {
+  const auth = await requireApiAccess(req);
+  if (!auth.ok) return auth.response;
+  const may = dataAccess(auth.user);
+
   try {
     const contentType = req.headers.get("content-type") || "";
 
@@ -60,24 +78,39 @@ async function postHandler(req: NextRequest) {
     // CASE A: JSON ACTIONS (smart_sync, apply, apply_transport)
     // ------------------------------------------------------------------------
     if (contentType.includes("application/json")) {
-      const body = await req.json();
+      const body = await req.json().catch(() => null);
+      if (!body || typeof body !== "object") {
+        return NextResponse.json({ ok: false, error: "รูปแบบ JSON ไม่ถูกต้อง" }, { status: 400 });
+      }
 
       // 1. One-Click Smart Sync (Jobs + Transport simultaneously)
       if (body.action === "smart_sync") {
-        const deltaJobs: JobRecord[] = Array.isArray(body.deltaJobs)
+        const rawJobs = Array.isArray(body.deltaJobs)
           ? body.deltaJobs
           : Array.isArray(body.jobs)
           ? body.jobs
           : [];
-        const tripsToUpsert: any[] = Array.isArray(body.trips) ? body.trips : [];
+        const rawTrips = Array.isArray(body.trips) ? body.trips : [];
+        if (rawJobs.length > MAX_JSON_ITEMS || rawTrips.length > MAX_JSON_ITEMS) {
+          return NextResponse.json({ ok: false, error: "จำนวนรายการเกินขีดจำกัดต่อคำขอ" }, { status: 413 });
+        }
+        const deltaJobs = rawJobs.filter(isValidJobItem);
+        const tripsToUpsert = rawTrips.filter(isValidTripItem);
+        if (deltaJobs.length !== rawJobs.length || tripsToUpsert.length !== rawTrips.length) {
+          return NextResponse.json({ ok: false, error: "รูปแบบรายการงานหรือเที่ยวรถไม่ถูกต้อง" }, { status: 400 });
+        }
+        if (tripsToUpsert.length > 0 && !may.transport) {
+          return NextResponse.json({ ok: false, error: "ไม่มีสิทธิ์แก้ไขข้อมูลตารางเดินรถ" }, { status: 403 });
+        }
 
         let pgJobsSuccess = true;
         if (deltaJobs.length > 0) {
           const pgRes = await upsertJobsToPostgres(deltaJobs);
           pgJobsSuccess = pgRes.success;
           if (!pgRes.success && isDbRequired()) {
+            console.error("[UPLOAD] smart_sync jobs failed:", pgRes.error);
             return NextResponse.json(
-              { ok: false, error: `ไม่สามารถบันทึกงานลง PostgreSQL ได้: ${pgRes.error || "Unknown DB error"}` },
+              { ok: false, error: "ไม่สามารถบันทึกงานลง PostgreSQL ได้ กรุณาลองใหม่" },
               { status: 500 }
             );
           }
@@ -86,8 +119,9 @@ async function postHandler(req: NextRequest) {
         if (tripsToUpsert.length > 0) {
           const pgTransRes = await upsertTransportToPostgres(tripsToUpsert);
           if (!pgTransRes.success && isDbRequired()) {
+            console.error("[UPLOAD] smart_sync transport failed:", pgTransRes.error);
             return NextResponse.json(
-              { ok: false, error: `ไม่สามารถบันทึกเที่ยวรถลง PostgreSQL ได้: ${pgTransRes.error || "Unknown DB error"}` },
+              { ok: false, error: "ไม่สามารถบันทึกเที่ยวรถลง PostgreSQL ได้ กรุณาลองใหม่" },
               { status: 500 }
             );
           }
@@ -103,7 +137,7 @@ async function postHandler(req: NextRequest) {
         }
 
         const freshJobs = pgJobsSuccess ? await getCurrentJobs() : null;
-        const freshTransport = await getCurrentTransport();
+        const freshTransport = may.transport ? await getCurrentTransport() : [];
 
         return NextResponse.json({
           ok: true,
@@ -112,23 +146,30 @@ async function postHandler(req: NextRequest) {
           jobsUpdated: deltaJobs.length,
           transportUpdated: tripsToUpsert.length,
           totalJobs: freshJobs ? freshJobs.length : undefined,
-          totalTransport: freshTransport.length,
+          ...(may.transport ? { totalTransport: freshTransport.length, transport: freshTransport } : {}),
           jobs: freshJobs,
-          transport: freshTransport,
           message: `ซิงก์และบันทึกข้อมูลเรียบร้อย! อัปเดตงาน ${deltaJobs.length} รายการ และเที่ยวรถ ${tripsToUpsert.length} รายการลง Supabase PostgreSQL แล้ว`,
         });
       }
 
       // 2. Apply Jobs Only
       if (body.action === "apply" && (Array.isArray(body.deltaJobs) || Array.isArray(body.jobs))) {
-        const deltaJobs: JobRecord[] | null = Array.isArray(body.deltaJobs) ? body.deltaJobs : null;
-        const fullJobs: JobRecord[] | null = Array.isArray(body.jobs) ? body.jobs : null;
-        const jobsToUpsert = deltaJobs ?? fullJobs ?? [];
+        const rawDelta = Array.isArray(body.deltaJobs) ? body.deltaJobs : null;
+        const rawFull = Array.isArray(body.jobs) ? body.jobs : null;
+        const rawList = rawDelta ?? rawFull ?? [];
+        if (rawList.length > MAX_JSON_ITEMS) {
+          return NextResponse.json({ ok: false, error: "จำนวนรายการเกินขีดจำกัดต่อคำขอ" }, { status: 413 });
+        }
+        const jobsToUpsert = rawList.filter(isValidJobItem);
+        if (jobsToUpsert.length !== rawList.length) {
+          return NextResponse.json({ ok: false, error: "รูปแบบรายการงานไม่ถูกต้อง" }, { status: 400 });
+        }
 
         const pgResult = await upsertJobsToPostgres(jobsToUpsert);
         if (!pgResult.success && isDbRequired()) {
+          console.error("[UPLOAD] apply jobs failed:", pgResult.error);
           return NextResponse.json(
-            { ok: false, error: `ไม่สามารถบันทึกลงฐานข้อมูล PostgreSQL ได้: ${pgResult.error || "Unknown DB error"}` },
+            { ok: false, error: "ไม่สามารถบันทึกลงฐานข้อมูล PostgreSQL ได้ กรุณาลองใหม่" },
             { status: 500 }
           );
         }
@@ -136,7 +177,7 @@ async function postHandler(req: NextRequest) {
         if (!IS_VERCEL) {
           try {
             await syncJobsToLocalMirror(jobsToUpsert, {
-              fullReplace: Boolean(fullJobs),
+              fullReplace: Boolean(rawFull && !rawDelta),
               createSnapshot: true,
             });
           } catch (localErr) {
@@ -157,11 +198,22 @@ async function postHandler(req: NextRequest) {
 
       // 3. Apply Transport Only
       if (body.action === "apply_transport" && Array.isArray(body.trips)) {
-        const tripsToUpsert: any[] = body.trips;
+        if (!may.transport) {
+          return NextResponse.json({ ok: false, error: "ไม่มีสิทธิ์แก้ไขข้อมูลตารางเดินรถ" }, { status: 403 });
+        }
+        if (body.trips.length > MAX_JSON_ITEMS) {
+          return NextResponse.json({ ok: false, error: "จำนวนรายการเกินขีดจำกัดต่อคำขอ" }, { status: 413 });
+        }
+        const tripsToUpsert = body.trips.filter(isValidTripItem);
+        if (tripsToUpsert.length !== body.trips.length) {
+          return NextResponse.json({ ok: false, error: "รูปแบบรายการเที่ยวรถไม่ถูกต้อง" }, { status: 400 });
+        }
+
         const pgResult = await upsertTransportToPostgres(tripsToUpsert);
         if (!pgResult.success && isDbRequired()) {
+          console.error("[UPLOAD] apply_transport failed:", pgResult.error);
           return NextResponse.json(
-            { ok: false, error: `ไม่สามารถบันทึกเที่ยวรถลง PostgreSQL ได้: ${pgResult.error || "Unknown DB error"}` },
+            { ok: false, error: "ไม่สามารถบันทึกเที่ยวรถลง PostgreSQL ได้ กรุณาลองใหม่" },
             { status: 500 }
           );
         }
@@ -181,13 +233,21 @@ async function postHandler(req: NextRequest) {
           ok: true,
           saved: true,
           totalTransport: currentTransport.length,
-          addedTrips: tripsToUpsert.filter((t) => t.isNew || t.actionType === "new").length,
-          updatedTrips: tripsToUpsert.filter((t) => !t.isNew && t.actionType !== "new").length,
+          addedTrips: tripsToUpsert.filter((t: TransportRecord) => {
+            const x = t as TransportRecord & { isNew?: boolean; actionType?: string };
+            return x.isNew || x.actionType === "new";
+          }).length,
+          updatedTrips: tripsToUpsert.filter((t: TransportRecord) => {
+            const x = t as TransportRecord & { isNew?: boolean; actionType?: string };
+            return !x.isNew && x.actionType !== "new";
+          }).length,
           transport: currentTransport,
           jobs: currentJobs,
           message: `นำเข้าเที่ยวรถสำเร็จ ${tripsToUpsert.length} รายการ ลงระบบและ PostgreSQL เรียบร้อยแล้ว`,
         });
       }
+
+      return NextResponse.json({ ok: false, error: "ไม่รองรับ action นี้ใน JSON payload" }, { status: 400 });
     }
 
     // ------------------------------------------------------------------------
@@ -235,8 +295,15 @@ async function postHandler(req: NextRequest) {
       const combinedTripsMap = new Map<string, any>();
       const combinedJobsMap = new Map<string, any>();
       const joinToPrimaryMap = new Map<string, string>();
+      const failedFiles: Array<{ name: string; error: string }> = [];
 
       for (const file of rawFileList) {
+        if (file.size > MAX_UPLOAD_BYTES) {
+          return NextResponse.json(
+            { ok: false, error: `ไฟล์ ${file.name} มีขนาดใหญ่เกิน 15 MB` },
+            { status: 413 }
+          );
+        }
         const bytes = await file.arrayBuffer();
         const buffer = Buffer.from(bytes);
         const fileNameLower = file.name.toLowerCase();
@@ -260,9 +327,18 @@ async function postHandler(req: NextRequest) {
 
         // Daily / Departmental reports
         const parsed = parseUploadedExcelBuffer(buffer, file.name, existingJobs);
-        if (!parsed.ok) continue;
+        if (!parsed.ok) {
+          failedFiles.push({ name: file.name, error: parsed.error || "ไม่สามารถอ่านไฟล์ได้" });
+          continue;
+        }
 
         if (parsed.isTransport && Array.isArray(parsed.transportTrips)) {
+          if (!may.transport) {
+            return NextResponse.json(
+              { ok: false, error: `ไม่มีสิทธิ์อัปโหลดรายงานตารางเดินรถ (${file.name})` },
+              { status: 403 }
+            );
+          }
           let actionableTrips = 0;
           for (const rawT of parsed.transportTrips) {
             const t = rawT as any;
@@ -448,6 +524,17 @@ async function postHandler(req: NextRequest) {
         }
       }
 
+      if (fileResults.length === 0 && failedFiles.length > 0) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error: `ไม่สามารถอ่านไฟล์ที่อัปโหลดได้: ${failedFiles.map((f) => `${f.name} (${f.error})`).join(", ")}`,
+            failedFiles,
+          },
+          { status: 400 }
+        );
+      }
+
       // Check transport links to jobs
       combinedTripsMap.forEach((trip) => {
         const linkedJobClean = stripModeSuffix(String(trip.jobNo || ""));
@@ -544,16 +631,18 @@ async function postHandler(req: NextRequest) {
 
         const jobsResult = await upsertJobsToPostgres(actionableJobsToApply);
         if (!jobsResult.success && isDbRequired()) {
+          console.error("[UPLOAD] autoApply jobs failed:", jobsResult.error);
           return NextResponse.json(
-            { ok: false, error: `ซิงก์อัตโนมัติไม่สำเร็จ บันทึกงานไม่ได้: ${jobsResult.error || "Unknown DB error"}` },
+            { ok: false, error: "ซิงก์อัตโนมัติไม่สำเร็จ บันทึกงานไม่ได้ กรุณาลองใหม่" },
             { status: 500 }
           );
         }
         const tripsResult = await upsertTransportToPostgres(actionableTripsToApply);
         if (!tripsResult.success && isDbRequired()) {
+          console.error("[UPLOAD] autoApply transport failed:", tripsResult.error);
           const savedNote = actionableJobsToApply.length > 0 ? " (ส่วนงานบันทึกแล้ว)" : "";
           return NextResponse.json(
-            { ok: false, error: `ซิงก์อัตโนมัติไม่สำเร็จ บันทึกเที่ยวรถไม่ได้${savedNote}: ${tripsResult.error || "Unknown DB error"}` },
+            { ok: false, error: `ซิงก์อัตโนมัติไม่สำเร็จ บันทึกเที่ยวรถไม่ได้${savedNote} กรุณาลองใหม่` },
             { status: 500 }
           );
         }
@@ -568,7 +657,7 @@ async function postHandler(req: NextRequest) {
         }
 
         const freshJobs = await getCurrentJobs();
-        const freshTransport = await getCurrentTransport();
+        const freshTransport = may.transport ? await getCurrentTransport() : [];
         const ambiguousCount = allJobRows.filter((r) => r.isAmbiguous).length;
 
         return NextResponse.json({
@@ -576,16 +665,17 @@ async function postHandler(req: NextRequest) {
           autoApplied: true,
           filesCount: rawFileList.length,
           files: fileResults,
+          ...(failedFiles.length > 0 ? { failedFiles } : {}),
           jobsUpdated: actionableJobsToApply.length,
           transportUpdated: actionableTripsToApply.length,
           totalJobs: freshJobs.length,
-          totalTransport: freshTransport.length,
+          ...(may.transport ? { totalTransport: freshTransport.length, transport: freshTransport } : {}),
           jobs: freshJobs,
-          transport: freshTransport,
           ...(allTransportTrips.length > 0 ? { missingTrips } : {}),
           message:
-            `⚡ ซิงก์อัตโนมัติสำเร็จ ${rawFileList.length} ไฟล์! อัปเดตงาน ${actionableJobsToApply.length} รายการ และเที่ยวรถ ${actionableTripsToApply.length} เที่ยวลง Supabase ทันที` +
-            (ambiguousCount > 0 ? ` • ข้าม ${ambiguousCount} งานที่เลขซ้ำและระบุแถวไม่ได้` : ""),
+            `⚡ ซิงก์อัตโนมัติสำเร็จ ${fileResults.length} ไฟล์! อัปเดตงาน ${actionableJobsToApply.length} รายการ และเที่ยวรถ ${actionableTripsToApply.length} เที่ยวลง Supabase ทันที` +
+            (ambiguousCount > 0 ? ` • ข้าม ${ambiguousCount} งานที่เลขซ้ำและระบุแถวไม่ได้` : "") +
+            (failedFiles.length > 0 ? ` • อ่านไม่ได้ ${failedFiles.length} ไฟล์` : ""),
         });
       }
 
@@ -598,6 +688,7 @@ async function postHandler(req: NextRequest) {
         multiple: rawFileList.length > 1,
         filesCount: rawFileList.length,
         files: fileResults,
+        ...(failedFiles.length > 0 ? { failedFiles } : {}),
         hasTransport,
         hasJobs,
         isTransport: hasTransport && !hasJobs,
@@ -605,7 +696,9 @@ async function postHandler(req: NextRequest) {
         rows: allJobRows,
         transportTrips: allTransportTrips,
         ...(allTransportTrips.length > 0 ? { missingTrips } : {}),
-        message: `อ่านข้อมูลสำเร็จ ${rawFileList.length} ไฟล์ (${allJobRows.length} งาน • ${allTransportTrips.length} เที่ยวรถ)`,
+        message:
+          `อ่านข้อมูลสำเร็จ ${fileResults.length} ไฟล์ (${allJobRows.length} งาน • ${allTransportTrips.length} เที่ยวรถ)` +
+          (failedFiles.length > 0 ? ` • อ่านไม่ได้ ${failedFiles.length} ไฟล์` : ""),
       });
     }
 
@@ -614,9 +707,9 @@ async function postHandler(req: NextRequest) {
       { status: 400 }
     );
   } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : String(err);
+    console.error("[UPLOAD] unexpected error:", err);
     return NextResponse.json(
-      { ok: false, error: msg || "เกิดข้อผิดพลาดในการประมวลผลไฟล์" },
+      { ok: false, error: "เกิดข้อผิดพลาดในการประมวลผลไฟล์" },
       { status: 500 }
     );
   }

@@ -41,6 +41,17 @@ const USER_ACCESS: Record<string, Access> = {
       "/api/stage-log", // วันที่ปิดงานรายวัน (route ตัด log ของ Freight ออกเมื่อไม่มีสิทธิ์)
     ],
   },
+  pkoversea: {
+    pages: ["overview", "jobs", "freight", "soa", "advances"],
+    api: [
+      "/api/jobs/", // ทะเบียนชิปเมนต์ (เปิด/แก้ใน Drawer)
+      "/api/advances", // เงินทดรองจ่าย (อัปโหลด Advance Report)
+      "/api/freight", // Air/Ocean Freight
+      "/api/soa", // SOA
+      "/api/sync", // ปุ่มรีเฟรช (ตัดข้อมูลที่ไม่มีสิทธิ์ออก)
+      "/api/stage-log", // การ์ดปิดงานวันนี้ในหน้าภาพรวม
+    ],
+  },
 };
 
 const NONE: Access = { pages: [], api: [] };
@@ -59,7 +70,7 @@ export const hasFullAccess = (user: string | null | undefined) => accessOf(user)
 export function dataAccess(user: string | null | undefined) {
   const can = (...p: PageKey[]) => p.some((k) => canAccessPage(user, k));
   return {
-    transport: can("transport", "overview", "upload"),
+    transport: can("transport", "overview"),
     advances: can("advances"),
     freight: can("freight"),
     soa: can("soa"),
@@ -71,5 +82,8 @@ export function dataAccess(user: string | null | undefined) {
 export function canAccessApi(user: string | null | undefined, pathname: string): boolean {
   const { api } = accessOf(user);
   if (api === "all") return true;
-  return api.some((p) => pathname === p.replace(/\/$/, "") || pathname.startsWith(p));
+  return api.some((p) => {
+    const base = p.replace(/\/$/, "");
+    return pathname === base || pathname.startsWith(`${base}/`);
+  });
 }

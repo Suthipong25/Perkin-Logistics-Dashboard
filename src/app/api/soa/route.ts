@@ -8,23 +8,35 @@ import * as XLSX from "xlsx";
 import { fetchSoaSnapshot, insertSoaSnapshot } from "@/lib/db";
 import { agentRows, buildDocuments, parseForecast, parseRawData, SoaData, summarizeByAgent } from "@/lib/soa-parser";
 import { withActivityLog } from "@/lib/activity-log";
+import { requireApiAccess } from "@/lib/api-auth";
 
 export const dynamic = "force-dynamic";
+
+const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
+const ALLOWED_EXT = /\.xlsx?$/i;
 
 const NO_STORE = { headers: { "Cache-Control": "no-store" } };
 const fail = (error: string, status: number) => NextResponse.json({ ok: false, error }, { status, ...NO_STORE });
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const auth = await requireApiAccess(req);
+  if (!auth.ok) return auth.response;
+
   const res = await fetchSoaSnapshot();
   if (!res.ok) return fail(res.error, 503);
   return NextResponse.json({ ok: true, snapshot: res.snapshot }, NO_STORE);
 }
 
 async function postHandler(req: NextRequest) {
+  const auth = await requireApiAccess(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const form = await req.formData();
     const file = form.get("file");
     if (!file || typeof file === "string") return fail("ไม่พบไฟล์ที่อัปโหลด", 400);
+    if (!ALLOWED_EXT.test(file.name)) return fail("รองรับเฉพาะไฟล์ .xls หรือ .xlsx", 400);
+    if (file.size > MAX_UPLOAD_BYTES) return fail("ไฟล์มีขนาดใหญ่เกิน 15 MB", 413);
 
     let data: SoaData;
     try {
@@ -52,13 +64,19 @@ async function postHandler(req: NextRequest) {
       current: current.snapshot ? describe(current.snapshot) : null,
     };
 
-    if (form.get("apply") !== "true") return NextResponse.json({ ok: true, saved: false, preview }, NO_STORE);
+    if (form.get("apply") !== "true") {
+      return NextResponse.json({ ok: true, saved: false, filename: file.name, preview }, NO_STORE);
+    }
 
     const saved = await insertSoaSnapshot(file.name, data);
-    if (!saved.ok) return fail(`บันทึกไม่สำเร็จ: ${saved.error}`, 500);
-    return NextResponse.json({ ok: true, saved: true, preview, snapshot: saved.snapshot }, NO_STORE);
+    if (!saved.ok) {
+      console.error("[SOA] save failed:", saved.error);
+      return fail("บันทึกข้อมูล SOA ไม่สำเร็จ กรุณาลองใหม่", 500);
+    }
+    return NextResponse.json({ ok: true, saved: true, filename: file.name, preview, snapshot: saved.snapshot }, NO_STORE);
   } catch (err) {
-    return fail(`เกิดข้อผิดพลาด: ${(err as Error).message}`, 500);
+    console.error("[SOA] route error:", err);
+    return fail("เกิดข้อผิดพลาดระหว่างประมวลผลไฟล์ SOA", 500);
   }
 }
 

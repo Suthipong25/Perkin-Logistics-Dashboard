@@ -9,8 +9,19 @@ import { canAccessApi } from "@/lib/permissions";
 // logout ต้องเรียกได้เสมอ เพื่อให้ลบ cookie ได้แม้ session หมดอายุแล้ว
 const PUBLIC = ["/login", "/api/auth/login", "/api/auth/logout"];
 
+const MUTATING_METHODS = new Set(["POST", "PATCH", "PUT", "DELETE"]);
+
 export async function middleware(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
+
+  // ป้องกัน CSRF พื้นฐานสำหรับ mutating API requests: ถ้ามี Origin header ต้องตรงกับ origin ของระบบ
+  if (pathname.startsWith("/api/") && MUTATING_METHODS.has(req.method)) {
+    const origin = req.headers.get("origin");
+    if (origin && origin !== req.nextUrl.origin) {
+      return NextResponse.json({ ok: false, error: "ไม่อนุญาตให้ส่งคำขอข้ามโดเมน" }, { status: 403 });
+    }
+  }
+
   const user = await verifySession(req.cookies.get(SESSION_COOKIE)?.value);
 
   if (PUBLIC.includes(pathname)) {

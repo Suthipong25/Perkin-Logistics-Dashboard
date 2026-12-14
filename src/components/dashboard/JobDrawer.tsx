@@ -50,6 +50,8 @@ export interface JobDrawerProps {
   onJobUpdated: (updatedJob: JobRecord) => void;
   /** ฟังก์ชันแสดง Toast แจ้งเตือนสถานะ */
   showToast: (msg: string) => void;
+  /** เปิดโหมดแก้ไขตั้งแต่แรก (เช่น มาจาก ?edit=1) */
+  initialEdit?: boolean;
 }
 
 export default function JobDrawer({
@@ -59,6 +61,7 @@ export default function JobDrawer({
   onClose,
   onJobUpdated,
   showToast,
+  initialEdit = false,
 }: JobDrawerProps) {
   /* ==========================================================================
    * 1. LOCAL STATE
@@ -74,19 +77,26 @@ export default function JobDrawer({
   const [statusColorDraft, setStatusColorDraft] = useState<UpdateStatusColorKey>("blue");
   const [savingStatusText, setSavingStatusText] = useState(false);
 
-  /* เมื่อเปลี่ยน Job ให้รีเซ็ตค่า Draft ข้อความและโหมดแก้ไขกลับเป็นค่าเริ่มต้น */
+  /* เมื่อเปลี่ยน Job ให้รีเซ็ตโหมดแก้ไข (แยกจาก updateStatus เพื่อไม่ให้ sync พื้นหลังล้างฟอร์มที่กำลังแก้) */
   useEffect(() => {
     if (selectedJob) {
+      setEditing(Boolean(initialEdit));
+      setInlineEditingStatus(false);
+    }
+  }, [selectedJob?.id, selectedJob?.jobNo, initialEdit]);
+
+  /* ซิงก์ข้อความ UPDATE STATUS เมื่อข้อมูลงานอัปเดต (เฉพาะตอนไม่ได้กำลังแก้ไข inline หรือฟอร์มเต็ม) */
+  useEffect(() => {
+    if (selectedJob && !inlineEditingStatus && !editing) {
       const parsed = parseUpdateStatus(selectedJob.updateStatus);
       setStatusTextDraft(parsed.text);
       setStatusColorDraft(parsed.color);
-      setInlineEditingStatus(false);
-      setEditing(false);
     }
-  }, [selectedJob?.id, selectedJob?.jobNo, selectedJob?.updateStatus]);
+  }, [selectedJob?.id, selectedJob?.updateStatus, inlineEditingStatus, editing]);
 
-  /* ปิดหน้าต่างเมื่อกดปุ่ม Escape (Esc) */
+  /* ปิดหน้าต่างเมื่อกดปุ่ม Escape (Esc) — ผูก listener เฉพาะตอน Drawer เปิดอยู่ */
   useEffect(() => {
+    if (!selectedJob) return;
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === "Escape") {
         onClose();
@@ -95,7 +105,7 @@ export default function JobDrawer({
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose]);
+  }, [selectedJob, onClose]);
 
   // หากไม่มีงานถูกเลือก ไม่ต้องเรนเดอร์อะไร
   if (!selectedJob) return null;
