@@ -5,7 +5,7 @@
  * (เช่นรายสัปดาห์) จึงไม่ตรวจเดือนที่ครอบคลุมไม่ครบ เพื่อไม่ให้แจ้งเตือนผิด และข้ามเที่ยวที่ยกเลิกแล้ว
  */
 import type { TransportRecord } from "@/types/dashboard";
-import { tripStage } from "@/lib/dashboard-helpers";
+import { tripStage } from "@/domain/transport/trip-status";
 import { tripKeyOf, type StagedTrip } from "./stage-trip";
 
 export interface MissingTrip {

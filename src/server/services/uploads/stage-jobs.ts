@@ -6,8 +6,8 @@
  */
 import type { JobRecord } from "@/types/dashboard";
 import { stripModeSuffix } from "@/lib/excel-parser";
-import { AMBIGUOUS_NOTE, TEMPORARY_JOB_NOTE, isTemporaryJob, resolveByKeys, type JobIndex } from "@/lib/job-match";
-import { mergeStagingJobRows } from "@/lib/upload-sync-helpers";
+import { AMBIGUOUS_NOTE, TEMPORARY_JOB_NOTE, isTemporaryJob, resolveByKeys, type JobIndex } from "@/domain/jobs/job-match";
+import { mergeStagingJobRows } from "@/domain/jobs/job-merge";
 
 export type StagedJobRow = Record<string, any>;
 

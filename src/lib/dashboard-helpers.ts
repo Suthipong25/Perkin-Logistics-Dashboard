@@ -2,7 +2,8 @@
  * ============================================================================
  * PERKIN LOGISTICS DASHBOARD — SHARED HELPERS & UTILITIES
  * ============================================================================
- * ไฟล์นี้รวบรวมฟังก์ชันและค่าคงที่ส่วนกลางที่ใช้ร่วมกันในทุกคอมโพเนนต์
+ * ไฟล์นี้รวบรวมฟังก์ชันสำหรับ "แสดงผล" (format ตัวเลข/วันที่, สี badge, ป้ายสถานะ)
+ * กฎธุรกิจ (สถานะงาน, กำหนดส่ง, สถานะเที่ยวรถ) อยู่ที่ src/domain
  * เช่น การแปลงวันที่, การจัดกลุ่มบริการ, การคำนวณสถานะงาน, และการจัดฟอร์แมตตัวเลข
  * 
  * วัตถุประสงค์เพื่อลดการเขียนโค้ดซ้ำซ้อน (DRY Principle) และทำให้ระบบบำรุงรักษาง่าย
@@ -19,8 +20,27 @@
  * ============================================================================
  */
 
-import { JobRecord, ServiceKey, TransportRecord } from "@/types/dashboard";
-import { todayBangkok } from "@/lib/completion";
+
+import { JobRecord, ServiceKey } from "@/types/dashboard";
+import { isValidIso } from "@/domain/time";
+import { classifyJob } from "@/domain/jobs/job-status";
+
+/**
+ * @deprecated กฎธุรกิจย้ายไป src/domain แล้ว — โค้ดใหม่ให้ import จาก @/domain/... โดยตรง
+ * re-export ไว้เพื่อให้ component เดิมใช้ต่อได้ระหว่างทยอยย้าย
+ */
+export { isValidIso } from "@/domain/time";
+export { classifyJob, isStageAdvance, isOpen, computeNextAction, withJoinBookingStatus, type JobStage } from "@/domain/jobs/job-status";
+export { isExportJob, withJoinDeadlines, getJobMonth, jobDeadline, daysOpen } from "@/domain/jobs/job-dates";
+export {
+  tripMonth,
+  tripDay,
+  transportDeliveryDate,
+  hasTransportInvoice,
+  transportStatus,
+  tripStage,
+  type TransportStatus,
+} from "@/domain/transport/trip-status";
 
 /* ============================================================================
  * 1. SERVICES & METADATA CONFIGURATION
@@ -70,16 +90,6 @@ export function fmtNum(n: number | null | undefined): string {
   return new Intl.NumberFormat("en-US").format(Number(n || 0));
 }
 
-/**
- * ตรวจสอบความถูกต้องของ ISO Date String รูปแบบ YYYY-MM-DD
- */
-export function isValidIso(iso: string | null | undefined): iso is string {
-  if (!iso || !/^\d{4}-\d{2}-\d{2}/.test(iso)) return false;
-  const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
-  if (y < 2000 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return false;
-  const check = new Date(Date.UTC(y, m - 1, d));
-  return check.getUTCFullYear() === y && check.getUTCMonth() === m - 1 && check.getUTCDate() === d;
-}
 
 /**
  * จัดรูปแบบวันที่ ISO YYYY-MM-DD เป็น "วันที่ เดือนย่อ ปี" เช่น "10 ต.ค. 2026"
@@ -119,142 +129,6 @@ export function currentMonthKey(): string {
  * ลอจิกการจัดกลุ่มข้อมูลชิปเมนต์และกระบวนการทำงาน
  * ============================================================================ */
 
-/**
- * สกัดเดือนของงาน (YYYY-MM) เพื่อใช้กรองข้อมูล
- * ลำดับการตรวจสอบ:
- * 1. ฟิลด์ job.month (ถ้ามี)
- * 2. ฟิลด์ job.etd
- * 3. ฟิลด์ job.jobDate
- * 4. รูปแบบ Job No (เช่น SI2610xxx -> เดือน 10 ปี 2026)
- */
-/** งานขาออกหรือไม่ (ดูจากบริการ หรือ prefix ของเลขงาน) */
-export function isExportJob(job: JobRecord): boolean {
-  return (job.service || "").includes("Export") || /^(SH)?(SE|AE)/i.test(job.jobNo || "");
-}
-
-/**
- * งานที่ไม่มี ETA/ETD ของตัวเอง → ยืมจากงาน Join (เช่น SH… Join SI…)
- * `sources` = งานทั้งหมดที่ใช้ค้นหาเลข Join (รวมงาน Freight) เพื่อให้ทุกหน้านับงานเลยกำหนดตรงกัน
- */
-export function withJoinDeadlines(jobs: JobRecord[], sources: JobRecord[] = jobs): JobRecord[] {
-  const byNo = new Map<string, JobRecord>();
-  for (const j of sources) if (j.jobNo && j.service !== "Transport") byNo.set(j.jobNo.trim().toUpperCase(), j);
-  return jobs.map((j) => {
-    if (!j.joinNo || j.service === "Transport") return j;
-    const exp = isExportJob(j);
-    if (exp ? isValidIso(j.etd) : isValidIso(j.eta)) return j;
-    const src = byNo.get(j.joinNo.trim().toUpperCase());
-    if (!src) return j;
-    return exp ? { ...j, etd: src.etd || j.etd } : { ...j, eta: src.eta || j.eta };
-  });
-}
-
-/**
- * งาน SH… ที่ยังไม่มีความคืบหน้าของตัวเอง (สถานะ default = Job Control) แต่งาน Join ยังเป็น Booking Request
- * ในรายงานใดรายงานหนึ่ง (BOOKING LIST REPORT ของชิปปิ้ง หรือ Freight) → แสดงเป็น Job Booking Request
- * `sources` = งานในทะเบียน (รวมแถว SI… จากรายงาน Booking ที่ถูกตัดออกจากทะเบียน) — ถ้ามีแถวใดของเลขนั้นเลยขั้น Booking แล้ว จะไม่ยืม
- * `fallback` = งาน Freight ใช้เมื่อไม่มีแถวของเลขนั้นใน `sources`
- */
-export function withJoinBookingStatus(jobs: JobRecord[], sources: JobRecord[] = jobs, fallback: JobRecord[] = []): JobRecord[] {
-  const booking = new Map<string, JobRecord>();
-  const advanced = new Set<string>();
-  const seen = new Set<string>();
-  const scan = (list: JobRecord[], isFallback: boolean) => {
-    for (const s of list) {
-      const k = String(s.jobNo || "").trim().toUpperCase();
-      if (!k || s.service === "Transport" || (isFallback && seen.has(k))) continue;
-      if (!isFallback) seen.add(k);
-      const stage = classifyJob(s);
-      if (stage === "Booking") { if (!booking.has(k)) booking.set(k, s); }
-      else if (stage !== "Cancelled") advanced.add(k);
-    }
-  };
-  scan(sources, false);
-  scan(fallback, true);
-  advanced.forEach((k) => booking.delete(k));
-  if (!booking.size) return jobs;
-  return jobs.map((j) => {
-    if (!j.joinNo || j.service === "Transport") return j;
-    const src = booking.get(j.joinNo.trim().toUpperCase());
-    if (!src || classifyJob(j) !== "Control" || hasOwnProgress(j)) return j;
-    return { ...j, status: "Booking", statusDetail: "Job Booking Request", statusRaw: src.statusRaw || "Job Booking Request" };
-  });
-}
-
-/** งานมีหลักฐานความคืบหน้าของตัวเองหรือไม่ (ใบขน / ร่างใบขน / ปล่อยของ / เลขใบขน / สถานะศุลกากร) */
-function hasOwnProgress(j: JobRecord): boolean {
-  const r = j as JobRecord & { customsStatus?: string | null; updateStatus?: string | null; declarationNo?: string | null };
-  return Boolean(
-    j.draftCustoms || j.customsFiled || j.doReleased || j.cleared ||
-    r.customsStatus || r.updateStatus || r.declarationNo,
-  );
-}
-
-const SHEET_MONTH_MAP: Record<string, string> = {
-  Jan: "2026-01", Feb: "2026-02", Mar: "2026-03", Apr: "2026-04",
-  May: "2026-05", Jun: "2026-06", July: "2026-07", Aug: "2026-08",
-  Sep: "2026-09", Oct: "2026-10", Nov: "2026-11", Dec: "2026-12",
-};
-
-export function getJobMonth(job: JobRecord): string | null {
-  if (job.month && /^\d{4}-\d{2}/.test(job.month)) return job.month.slice(0, 7);
-  const isExp = isExportJob(job);
-  const primaryDate = isExp ? (job.etd || job.eta) : (job.eta || job.etd);
-  if (primaryDate && /^\d{4}-\d{2}/.test(primaryDate)) return primaryDate.slice(0, 7);
-  if (job.jobDate && /^\d{4}-\d{2}/.test(job.jobDate)) return job.jobDate.slice(0, 7);
-  if (job.sourceSheet && SHEET_MONTH_MAP[job.sourceSheet]) return SHEET_MONTH_MAP[job.sourceSheet];
-  const m = (job.jobNo || "").match(/^[A-Za-z]+(\d{2})(\d{2})/);
-  if (m && Number(m[2]) >= 1 && Number(m[2]) <= 12) {
-    return `20${m[1]}-${m[2]}`;
-  }
-  return null;
-}
-
-/**
- * คำนวณจำนวนวันที่เปิดงานมาแล้ว เทียบกับกำหนดส่งมอบจริง (ณ วันที่ปัจจุบันแบบไดนามิก)
- * - งานขาเข้า (Import): ยึดตาม ETA (วันเรือ/เครื่องบินถึงไทย) หากมีข้อมูล เพื่อไม่ให้เกิด false overdue ระหว่างที่เรือยังเดินทางอยู่กลางทะเล
- * - งานขาออก (Export): ยึดตาม ETD (วันเรือ/เครื่องบินตัดรอบออกจากไทย)
- */
-export function jobDeadline(job: JobRecord): { date: string | null; label: "ETD" | "ETA" | "เปิดงาน" } {
-  if (isExportJob(job)) {
-    if (isValidIso(job.etd)) return { date: job.etd!, label: "ETD" };
-  } else if (isValidIso(job.eta)) {
-    return { date: job.eta!, label: "ETA" };
-  }
-  return { date: isValidIso(job.jobDate) ? job.jobDate! : null, label: "เปิดงาน" };
-}
-
-export function daysOpen(job: JobRecord): number | null {
-  // Export ใช้ ETD, Import ใช้ ETA (ไม่มีจึงใช้วันเปิดงาน)
-  const targetDateStr = jobDeadline(job).date;
-  if (!isValidIso(targetDateStr)) return null;
-
-  // Sanity Guard: ป้องกันวันค้างเทียม (False Overdue) จากวันที่สลับฟอร์แมต
-  // งานที่เปิดในเดือน M (เช่น 2610 = ต.ค.) จะไม่มีเหตุการณ์เกินกำหนดตั้งแต่ต้นปี (ม.ค.-ก.ค.)
-  const m = (job.jobNo || "").match(/^[A-Za-z]+(\d{2})(\d{2})/);
-  if (m) {
-    const jobYear = 2000 + Number(m[1]);
-    const jobMonth = Number(m[2]);
-    const [targetY, targetM] = targetDateStr.slice(0, 7).split("-").map(Number);
-    if (targetY === jobYear && targetM < jobMonth - 1) {
-      return null;
-    }
-  }
-
-  const targetTime = new Date(`${targetDateStr!.slice(0, 10)}T00:00:00+07:00`).getTime();
-  if (isNaN(targetTime)) return null;
-  const nowBkk = new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);
-  const today = new Date(`${nowBkk}T00:00:00+07:00`).getTime();
-  return Math.floor((today - targetTime) / 86400000);
-}
-
-/**
- * ตรวจสอบว่างานยังอยู่ระหว่างดำเนินงานหรือไม่ (สถานะไม่ใช่ Completed หรือ Cancelled)
- */
-export function isOpen(job: JobRecord): boolean {
-  const stage = classifyJob(job);
-  return stage !== "Completed" && stage !== "Cancelled";
-}
 
 /**
  * ดึงข้อมูล Metadata ของบริการ (ชื่อเต็ม, โค้ด, สีประจำบริการ)
@@ -271,49 +145,6 @@ export function serviceMeta(service: string) {
   );
 }
 
-export type JobStage = "Booking" | "Control" | "Waiting" | "Completed" | "Cancelled";
-
-/**
- * จำแนกสถานะงานตามลำดับ FWD System (Single Source of Truth)
- * Flow: Job Booking Request > Job Control > Job Waiting > Job Complete
- */
-export function classifyJob(job: JobRecord): JobStage {
-  const st = job.status || "";
-  const std = job.statusDetail || "";
-  const raw = job.statusRaw || "";
-  if (st === "Completed" || std.includes("Complete") || raw.includes("Complete")) {
-    return "Completed";
-  }
-  if (st === "Cancelled" || std.includes("Cancel") || raw.includes("Cancel")) {
-    return "Cancelled";
-  }
-  if (
-    st === "Booking" ||
-    std.includes("Booking") ||
-    std.includes("Request") ||
-    raw.includes("Booking") ||
-    raw.includes("Request")
-  ) {
-    return "Booking";
-  }
-  if (std.includes("Wait") || raw.includes("Wait")) {
-    return "Waiting";
-  }
-  return "Control";
-}
-
-/** ลำดับขั้นสถานะงาน (Booking → Control → Waiting → Complete) */
-const STAGE_RANK: Record<JobStage, number> = { Booking: 0, Control: 1, Waiting: 2, Completed: 3, Cancelled: -1 };
-
-/**
- * อนุญาตเปลี่ยนสถานะเมื่อเดินหน้าเท่านั้น (กันไฟล์เก่าดึงงานที่ไปไกลแล้วกลับเป็น Job Control)
- * การยกเลิก/ยกเลิกการยกเลิกงาน (Cancelled) ยอมรับเสมอเพราะไฟล์ต้องระบุชัด
- */
-export function isStageAdvance(from: JobStage, to: JobStage): boolean {
-  if (from === to) return false;
-  if (from === "Cancelled" || to === "Cancelled") return true;
-  return STAGE_RANK[to] > STAGE_RANK[from];
-}
 
 /**
  * ดึงสถานะการทำงาน (Key, Label, จุดสี และ Class ของ Badge)
@@ -356,25 +187,6 @@ export function statusMeta(job: JobRecord) {
   };
 }
 
-/**
- * คำนวณขั้นตอนถัดไปที่ต้องทำ (Next Action) จาก Milestone ศุลกากร 5 ขั้นตอน
- * รองรับการอนุมานย้อนกลับ: หากมีเลขที่ใบขนหรือยิงใบขนแล้ว ย่อมผ่านขั้นออก Draft แล้วเสมอ
- */
-export function computeNextAction(job: JobRecord): string | null {
-  if (!isOpen(job)) return null;
-  const cSt = job.customsStatus || job.updateStatus || "";
-  const isCleared = Boolean(job.cleared || cSt === "0409");
-  const isDoDone = Boolean(job.doReleased || isCleared);
-  const isFiled = Boolean(job.customsFiled || job.declarationNo || ["0209", "0309", "0409"].includes(cSt) || isDoDone);
-  const isDrafted = Boolean(job.draftCustoms || cSt === "0109" || isFiled);
-
-  if (!isDrafted) return "รอออก Draft ใบขน";
-  if (!isFiled) return "รอยิงใบขนจริง";
-  if (!isDoDone) return "รอแลก DO";
-  if (!isCleared) return "รอ Clear & Pickup";
-  if (!job.advanceDoc) return "รอเอกสารเบิกเงิน";
-  return "ติดตามปิดชุดงาน";
-}
 
 export type UpdateStatusColorKey = "blue" | "amber" | "rose" | "emerald" | "purple" | "slate";
 
@@ -483,57 +295,3 @@ export function classifyContainer(raw: string | undefined): string {
   if (low.includes("20")) return "20' DC";
   return "รถบรรทุก 4/6 ล้อ";
 }
-
-
-/*
- * Transport นับจากตารางเที่ยวรถ (เลข TS) ไม่ใช่ตารางงาน
- * งานในตารางงานที่บริการเป็น "Transport" เป็นสำเนาของเที่ยวรถจากไฟล์ Booking Report จึงไม่นับซ้ำ
- */
-/** เดือนของเที่ยวรถตามเลข TS (TS26MMxxxx) แบบเดียวกับรายงาน Job Submitted Summary */
-export function tripMonth(t: TransportRecord): string | null {
-  const m = String(t.tripNo || t.transportNo || "").trim().toUpperCase().match(/^TS(\d{2})(\d{2})/);
-  if (m && Number(m[2]) >= 1 && Number(m[2]) <= 12) return `20${m[1]}-${m[2]}`;
-  const d = String(t.deliverDate || t.deliver || t.pickupDate || "");
-  return /^\d{4}-\d{2}/.test(d) ? d.slice(0, 7) : null;
-}
-
-/** วันที่ปฏิบัติงานของเที่ยวรถ (วันส่งมอบ ถ้าไม่มีใช้วันรับตู้) */
-export const tripDay = (t: TransportRecord) => String(t.deliverDate || t.deliver || t.pickupDate || "");
-
-export type TransportStatus = "Booking" | "Control" | "Complete" | "Cancelled";
-
-/** วันส่งที่ใช้ตัดสถานะ: Delivery Request Date → Delivery Actually Date → วันส่งเดิม */
-export function transportDeliveryDate(t: TransportRecord): string {
-  const d = t.deliveryRequestDate || t.deliveryActualDate || t.deliverDate || t.deliver || "";
-  return /^\d{4}-\d{2}-\d{2}/.test(String(d)) ? String(d).slice(0, 10) : "";
-}
-
-/** มีเลขใบแจ้งหนี้ (INV / IV) แล้วหรือยัง */
-export function hasTransportInvoice(t: TransportRecord): boolean {
-  return /\b(INV|IV)/i.test(String(t.invoiceNo || ""));
-}
-
-/**
- * สถานะงานขนส่ง:
- *  - Complete  = ออกใบแจ้งหนี้แล้ว (มี INV / IV)
- *  - Booking   = ยังไม่ถึงวันส่ง (หรือยังไม่มีวันส่ง)
- *  - Control   = ถึงวันส่งแล้ว แต่ยังไม่ออกใบแจ้งหนี้
- *  - Cancelled = ยกเลิก (บันทึกไว้ในสถานะเดิม)
- */
-export function transportStatus(t: TransportRecord, today: string = todayBangkok()): TransportStatus {
-  const s = String(t.status || "");
-  if (s.includes("ยกเลิก") || /cancel/i.test(s)) return "Cancelled";
-  if (hasTransportInvoice(t)) return "Complete";
-  const d = transportDeliveryDate(t);
-  if (!d || today < d) return "Booking";
-  return "Control";
-}
-
-/** สถานะเที่ยวรถเทียบกับสถานะงาน (Overview): Complete = Completed, Booking/Control = Control */
-export function tripStage(t: TransportRecord): "Control" | "Completed" | "Cancelled" {
-  const s = transportStatus(t);
-  if (s === "Complete") return "Completed";
-  if (s === "Cancelled") return "Cancelled";
-  return "Control";
-}
-

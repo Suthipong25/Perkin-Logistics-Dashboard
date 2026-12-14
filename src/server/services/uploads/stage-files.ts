@@ -4,7 +4,7 @@
  */
 import type { JobRecord, TransportRecord } from "@/types/dashboard";
 import { parseUploadedExcelBuffer, stripModeSuffix } from "@/lib/excel-parser";
-import { buildJobIndex } from "@/lib/job-match";
+import { buildJobIndex } from "@/domain/jobs/job-match";
 import { ServiceError } from "../service-error";
 import { createJobStager, type StagedJobRow } from "./stage-jobs";
 import { stageTrip, tripKeyOf, type StagedTrip } from "./stage-trip";

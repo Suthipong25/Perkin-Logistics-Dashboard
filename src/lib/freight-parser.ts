@@ -13,6 +13,7 @@
  */
 
 import type { JobRecord } from "@/types/dashboard";
+import { FREIGHT_ROW_PREFIX } from "@/domain/freight";
 
 export type FreightMode = "SI" | "SE" | "AI" | "AE";
 
@@ -331,8 +332,8 @@ export function mergeFreight(existing: FreightRecord[], incoming: FreightRecord[
   return [...kept, ...merged];
 }
 
-/** id ของแถวที่แปลงจากงาน Freight (ใช้แยกออกจากงานในทะเบียนชิปเมนต์) */
-export const FREIGHT_ROW_PREFIX = "freight:";
+/** id ของแถวที่แปลงจากงาน Freight (ใช้แยกออกจากงานในทะเบียนชิปเมนต์) — ค่าจริงอยู่ที่ @/domain/freight */
+export { FREIGHT_ROW_PREFIX };
 
 /**
  * แปลงงาน AIR/OCEAN Freight เป็นรูปแบบ JobRecord (service = "Freight") สำหรับหน้าภาพรวม

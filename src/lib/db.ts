@@ -2,7 +2,7 @@ import { Pool, PoolClient } from "pg";
 import { AdvanceRecord, JobRecord, TransportRecord } from "@/types/dashboard";
 import type { FreightDataset, FreightRecord } from "@/lib/freight-parser";
 import { FREIGHT_ROW_PREFIX, freightToJobRecord } from "@/lib/freight-parser";
-import { classifyJob } from "@/lib/dashboard-helpers";
+import { classifyJob } from "@/domain/jobs/job-status";
 import { diffStages, fetchJobStages, insertStageChanges, stageOf } from "@/lib/stage-log";
 import type { SoaData, SoaSnapshot } from "@/lib/soa-parser";
 

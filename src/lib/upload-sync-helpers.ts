@@ -3,8 +3,6 @@ import fsSync from "fs";
 import path from "path";
 import { execFile } from "child_process";
 import { JobRecord } from "@/types/dashboard";
-import { isStageAdvance } from "@/lib/dashboard-helpers";
-import { stageOf } from "@/lib/stage-log";
 import crypto from "crypto";
 import { getJobs, getTransport, invalidateJobsCache } from "@/lib/data-store";
 
@@ -28,142 +26,6 @@ export function resolveBackupDir(): string {
   return local;
 }
 
-/**
- * รวมข้อมูล Staging Record สองแถวที่มีเลขงานเดียวกัน (เช่น ข้อมูลจาก Sea FWD รวมกับข้อมูลจากใบขน)
- */
-export function mergeStagingJobRows(prev: any, incoming: any) {
-  const merged = { ...prev };
-
-  // สองแถวชี้คนละงาน หรือแถวใดระบุไม่ได้ = ห้ามอัปเดต
-  merged.isAmbiguous = Boolean(
-    prev.isAmbiguous ||
-      incoming.isAmbiguous ||
-      (prev.targetId && incoming.targetId && prev.targetId !== incoming.targetId)
-  );
-  merged.targetId = prev.targetId || incoming.targetId;
-
-  // 1. เลขที่ใบขน: คงเลขที่ใบขนที่ถูกต้องเสมอ (ไม่ทับด้วยค่าว่างหรือคำว่า NORMAL)
-  const isInvalidDecl = (d?: string | null) =>
-    !d ||
-    [
-      "-",
-      "—",
-      "N/A",
-      "NONE",
-      "NULL",
-      "NORMAL",
-      "GENERAL",
-      "IMPORT",
-      "EXPORT",
-      "TRANSIT",
-      "RE-EXPORT",
-    ].includes(String(d).trim().toUpperCase());
-
-  if (!isInvalidDecl(incoming.declarationNo)) {
-    merged.declarationNo = String(incoming.declarationNo).trim();
-  }
-
-  // 2. สถานะใบขน: ขยับไปข้างหน้าเท่านั้น (0109 -> 0209 -> 0309 -> 0409) ไม่ลดระดับ
-  const rank = (s?: string | null) =>
-    ["0109", "0209", "0309", "0409"].indexOf(s || "");
-  if (rank(incoming.customsStatus) > rank(merged.customsStatus)) {
-    merged.customsStatus = incoming.customsStatus;
-  }
-
-  // 3. สถานะงาน: ขยับไปข้างหน้าเท่านั้น (Booking -> Control -> Waiting -> Completed) ไม่ลดระดับย้อนหลัง
-  if (
-    incoming.status === "Completed" ||
-    incoming.statusDetail === "Job Complete" ||
-    merged.customsStatus === "0409"
-  ) {
-    merged.status = "Completed";
-    merged.statusDetail = "Job Complete";
-    merged.hasExplicitStatus = true;
-  } else if (
-    merged.status !== "Completed" &&
-    incoming.hasExplicitStatus &&
-    incoming.status
-  ) {
-    const curStage = stageOf(merged.status, merged.statusDetail, merged.statusRaw);
-    const incStage = stageOf(incoming.status, incoming.statusDetail, incoming.statusRaw);
-    if (curStage === incStage || isStageAdvance(curStage, incStage)) {
-      merged.status = incoming.status;
-      merged.statusDetail = incoming.statusDetail || merged.statusDetail;
-      merged.hasExplicitStatus = true;
-    }
-  }
-
-  // 4. ข้อมูลสายเรือ/เที่ยวบิน/ตู้สินค้า: เสริมข้อมูลที่ขาดหาย
-  if (incoming.vessel) merged.vessel = incoming.vessel;
-  if (incoming.feeder) merged.feeder = incoming.feeder;
-  if (incoming.carrier && !merged.carrier) merged.carrier = incoming.carrier;
-  if (incoming.flightNo || incoming.flight)
-    merged.flightNo = incoming.flightNo || incoming.flight;
-  if (incoming.flightTime && incoming.flightTime !== "00:00")
-    merged.flightTime = incoming.flightTime;
-  if (incoming.linerBooking) merged.linerBooking = incoming.linerBooking;
-  if (incoming.hasBlColumn) merged.hasBlColumn = true;
-  if (incoming.bl && incoming.bl !== "—") merged.bl = incoming.bl;
-  if (incoming.mbl && incoming.mbl !== "—") merged.mbl = incoming.mbl;
-  if (incoming.hbl && incoming.hbl !== "—") merged.hbl = incoming.hbl;
-  if (incoming.invoiceNo && incoming.invoiceNo !== "—") merged.invoiceNo = incoming.invoiceNo;
-  if (incoming.commodity) merged.commodity = incoming.commodity;
-  if (incoming.containerType) merged.containerType = incoming.containerType;
-  if (incoming.grossWeight !== null && incoming.grossWeight !== undefined) {
-    merged.grossWeight = incoming.grossWeight;
-  }
-  if (incoming.cbm !== null && incoming.cbm !== undefined) {
-    merged.cbm = incoming.cbm;
-  }
-  if (incoming.csName && incoming.csName !== "—") merged.csName = incoming.csName;
-  if (
-    incoming.customer &&
-    incoming.customer !== "—" &&
-    incoming.customer !== "ลูกค้าใหม่"
-  ) {
-    merged.customer = incoming.customer;
-  }
-
-  // 5. กำหนดการวันเวลา
-  if (incoming.clearDate) merged.clearDate = incoming.clearDate;
-  if (incoming.submitDate) merged.submitDate = incoming.submitDate;
-  if (incoming.etd) merged.etd = incoming.etd;
-  if (incoming.eta) merged.eta = incoming.eta;
-
-  // 6. รวมสถานะการเปลี่ยนแปลง
-  merged.isDateChanged = Boolean(merged.isDateChanged || incoming.isDateChanged);
-  merged.isCustomsChanged = Boolean(
-    merged.isCustomsChanged || incoming.isCustomsChanged
-  );
-  merged.isStatusChanged = Boolean(
-    merged.isStatusChanged || incoming.isStatusChanged
-  );
-  merged.isChanged = Boolean(
-    merged.isChanged ||
-      incoming.isChanged ||
-      merged.isDateChanged ||
-      merged.isCustomsChanged ||
-      merged.isStatusChanged
-  );
-  if (incoming.fileType === "customs") merged.fileType = "customs";
-
-  const diffSet = new Set<string>();
-  if (merged.dateChangeDiff)
-    merged.dateChangeDiff
-      .split(" • ")
-      .forEach((d: string) => diffSet.add(d.trim()));
-  if (incoming.dateChangeDiff)
-    incoming.dateChangeDiff
-      .split(" • ")
-      .forEach((d: string) => diffSet.add(d.trim()));
-  merged.dateChangeDiff = Array.from(diffSet).filter(Boolean).join(" • ");
-
-  if (merged.actionType === "update" && merged.dateChangeDiff && !merged.isAmbiguous) {
-    merged.validationNote = `🔄 อัปเดตข้อมูล: ${merged.dateChangeDiff} (อัปเดตทับงานเดิม ไม่เพิ่มแถว)`;
-  }
-
-  return merged;
-}
 
 /**
  * อัปเดตข้อมูลงานชิปเมนต์ลงไฟล์ Mirror บนเครื่อง Local (data/jobs.json) พร้อมสำรองข้อมูล snapshot
@@ -304,10 +166,3 @@ export async function syncTransportToLocalMirror(
     execFile(pythonExe, [sqliteScript], () => {});
   }
 }
-
-import {
-  buildUpdatedJob,
-  buildNewJob,
-} from "@/components/dashboard/staging/types";
-
-export { buildUpdatedJob, buildNewJob };

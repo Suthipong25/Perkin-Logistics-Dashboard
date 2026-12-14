@@ -8,7 +8,7 @@
  */
 import type { JobRecord, TransportRecord } from "@/types/dashboard";
 import type { dataAccess } from "@/lib/permissions";
-import { buildNewJob, buildUpdatedJob } from "@/lib/upload-sync-helpers";
+import { buildNewJob, buildUpdatedJob } from "@/domain/jobs/job-merge";
 import { isDbRequired, jobsRepository, transportRepository } from "@/server/repositories";
 import { ServiceError } from "../service-error";
 import { stageUploadedFiles, type UploadedFile } from "./stage-files";

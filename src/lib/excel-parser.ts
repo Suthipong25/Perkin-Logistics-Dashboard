@@ -21,9 +21,9 @@
  */
 import * as XLSX from "xlsx";
 import { JobRecord } from "@/types/dashboard";
-import { classifyJob, isStageAdvance } from "@/lib/dashboard-helpers";
-import { AMBIGUOUS_NOTE, JobIndex, buildJobIndex, excludeFreightRowsForShipping, resolveJob } from "@/lib/job-match";
-import { todayBangkok } from "@/lib/completion";
+import { classifyJob, isStageAdvance } from "@/domain/jobs/job-status";
+import { AMBIGUOUS_NOTE, JobIndex, buildJobIndex, excludeFreightRowsForShipping, resolveJob } from "@/domain/jobs/job-match";
+import { todayBangkok } from "@/domain/time";
 
 const thaiDecoder = new TextDecoder("windows-874");
 

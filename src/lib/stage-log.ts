@@ -5,45 +5,17 @@
  * กราฟสถานะรายวันนับจาก log นี้ (งานเดียวขึ้นได้หลายกราฟตามวันที่เข้าแต่ละสถานะ)
  */
 import type { Pool, PoolClient } from "pg";
-import { JobRecord } from "@/types/dashboard";
-import { classifyJob, JobStage } from "@/lib/dashboard-helpers";
+import { stageOf, type JobStage, type StageChange } from "@/domain/jobs/job-status";
+
+export { stageOf, diffStages, type StageChange } from "@/domain/jobs/job-status";
 
 export const STAGE_FIELD = "stage";
-
-export interface StageChange {
-  key: string;
-  prev: JobStage | null;
-  next: JobStage;
-  source: string;
-}
 
 export interface StageLogEntry {
   key: string;
   stage: JobStage;
   /** วันที่ (เวลาไทย) YYYY-MM-DD */
   date: string;
-}
-
-export function stageOf(status?: string | null, statusDetail?: string | null, statusRaw?: string | null): JobStage {
-  return classifyJob({
-    status: status || "",
-    statusDetail: statusDetail || "",
-    statusRaw: statusRaw || "",
-  } as JobRecord);
-}
-
-/** เทียบสถานะเดิม (จากฐานข้อมูล) กับสถานะใหม่ คืนเฉพาะรายการที่เปลี่ยนหรือเป็นงานใหม่ */
-export function diffStages(
-  before: Map<string, JobStage>,
-  after: Array<{ key: string; stage: JobStage }>,
-  source: string
-): StageChange[] {
-  const out: StageChange[] = [];
-  for (const { key, stage } of after) {
-    const prev = before.get(key) ?? null;
-    if (prev !== stage) out.push({ key, prev, next: stage, source });
-  }
-  return out;
 }
 
 export async function insertStageChanges(db: Pool | PoolClient, changes: StageChange[]): Promise<void> {
