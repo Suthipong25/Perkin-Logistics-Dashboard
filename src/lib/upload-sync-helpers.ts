@@ -10,9 +10,7 @@ import { getJobs, getTransport, invalidateJobsCache } from "@/lib/data-store";
  * ค้นหา Path ของ Python script สำหรับรันงานประมวลผลพื้นหลังบนเครื่อง Local
  */
 export function resolveScript(name: string): string {
-  const local = path.resolve(process.cwd(), "scripts", name);
-  if (fsSync.existsSync(local)) return local;
-  return path.resolve(process.cwd(), "../backend/scripts", name);
+  return path.resolve(process.cwd(), "scripts", name);
 }
 
 /**

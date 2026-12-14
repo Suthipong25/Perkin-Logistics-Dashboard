@@ -7,10 +7,10 @@ and can optionally execute it directly against a local or remote PostgreSQL inst
 
 Usage:
   # 1. Generate SQL migration dump file:
-  python backend/scripts/migrate_to_postgres.py
+  python scripts/migrate_to_postgres.py
 
   # 2. Directly pipe/apply into PostgreSQL (if PostgreSQL is running):
-  python backend/scripts/migrate_to_postgres.py --apply --user postgres --db perkin_logistics
+  python scripts/migrate_to_postgres.py --apply --user postgres --db perkin_logistics
 =============================================================================
 """
 import sqlite3
@@ -291,5 +291,5 @@ if __name__ == '__main__':
         apply_to_postgres(args.host, args.port, args.user, args.db)
     else:
         print("\nTo apply to PostgreSQL when ready:")
-        print(f'  1. Run command: python backend/scripts/migrate_to_postgres.py --apply --db <your_db>')
+        print(f'  1. Run command: python scripts/migrate_to_postgres.py --apply --db <your_db>')
         print(f'  2. Or run via psql: "{PSQL_PATH}" -U postgres -d <your_db> -f "{sql_file}"')

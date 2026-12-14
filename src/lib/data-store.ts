@@ -130,9 +130,7 @@ async function persistJobsAsync(): Promise<void> {
 
 function syncJobToSQLiteAsync(jobNo: string, patch: Partial<JobRecord>): void {
   try {
-    const localScript = path.resolve(process.cwd(), "scripts/update_job_sqlite.py");
-    const fallbackScript = path.resolve(process.cwd(), "../backend/scripts/update_job_sqlite.py");
-    const scriptPath = fs.existsSync(localScript) ? localScript : fallbackScript;
+    const scriptPath = path.resolve(process.cwd(), "scripts/update_job_sqlite.py");
     if (!fs.existsSync(scriptPath)) return;
 
     const pythonExe = process.env.PYTHON_PATH || "python";
