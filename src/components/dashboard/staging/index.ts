@@ -5,3 +5,6 @@ export * from "./StagingJobsTable";
 export * from "./StagingTransportTable";
 export * from "./build-staging-records";
 export * from "./apply-staging";
+export * from "./useStagingJobsView";
+export * from "./useStagingTransportView";
+export * from "./MissingTripsPanel";

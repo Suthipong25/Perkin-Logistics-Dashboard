@@ -2,13 +2,10 @@
 
 import React, { useState, useMemo } from "react";
 import { JobRecord, TransportRecord } from "@/types/dashboard";
-import { fmtDate } from "@/lib/dashboard-helpers";
 import {
   StagingRecord,
   StagingTransportRecord,
   UploadSummary,
-  StagingFilterType,
-  TransportFilterType,
   isSelectable,
   computeSafeSelection,
   parseCSVText,
@@ -18,19 +15,13 @@ import {
   buildStagingRecords,
   computeChangedJobs,
   isActionableTrip,
+  useStagingJobsView,
+  useStagingTransportView,
+  MissingTripsPanel,
+  type MissingTrip,
 } from "./staging";
 import { AMBIGUOUS_NOTE, buildJobIndex, resolveByKeys } from "@/lib/job-match";
 import { todayBangkok } from "@/lib/completion";
-
-/** เที่ยวรถที่มีในระบบแต่ไม่อยู่ในไฟล์ที่อัปโหลด (จาก /api/uploads → missingTrips) */
-interface MissingTrip {
-  tripNo: string;
-  jobNo: string | null;
-  customer: string;
-  status: string;
-  deliverDate: string | null;
-  hint: string;
-}
 
 export type { StagingRecord, StagingTransportRecord };
 
@@ -65,13 +56,8 @@ export function StagingUploadView({
   const [uploadProgress, setUploadProgress] = useState<number>(-1);
   const [isProcessing, setIsProcessing] = useState(false);
   const [stagingData, setStagingData] = useState<StagingRecord[] | null>(null);
-  const [previewFilter, setPreviewFilter] =
-    useState<StagingFilterType>("new");
-  const [previewQ, setPreviewQ] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState<Partial<StagingRecord>>({});
-  const [currentPage, setCurrentPage] = useState<number>(1);
-  const [pageSize, setPageSize] = useState<number>(25);
 
   // Transport Staging State
   const [stagingTransport, setStagingTransport] = useState<
@@ -82,11 +68,6 @@ export function StagingUploadView({
   const [selectedTransportIds, setSelectedTransportIds] = useState<Set<string>>(
     new Set()
   );
-  const [transportFilter, setTransportFilter] =
-    useState<TransportFilterType>("new");
-  const [transportQ, setTransportQ] = useState("");
-  const [transportPage, setTransportPage] = useState<number>(1);
-  const [transportPageSize, setTransportPageSize] = useState<number>(25);
 
   const [uploadSummary, setUploadSummary] = useState<UploadSummary | null>(
     null
@@ -94,6 +75,49 @@ export function StagingUploadView({
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   // กันการกดบันทึกซ้ำระหว่างรอ API
   const savingRef = React.useRef(false);
+
+  // ตัวกรอง/ค้นหา/แบ่งหน้า/ตัวนับ ของตาราง Staging (state อยู่ใน hook, ตัวอัปโหลดตั้งค่าเริ่มต้นผ่าน setter)
+  const {
+    previewFilter,
+    setPreviewFilter,
+    previewQ,
+    setPreviewQ,
+    currentPage,
+    setCurrentPage,
+    pageSize,
+    setPageSize,
+    countGenuineNew,
+    countDateUpdates,
+    countCustomsUpdates,
+    countUnchanged,
+    countLockedOld,
+    selNewCount,
+    selDateUpdateCount,
+    selCustomsUpdateCount,
+    countActionable,
+    selUpdateCount,
+    filteredStaging,
+    totalPages,
+    safeCurrentPage,
+    pagedStaging,
+  } = useStagingJobsView(stagingData, selectedIds);
+  const {
+    transportFilter,
+    setTransportFilter,
+    transportQ,
+    setTransportQ,
+    transportPage,
+    setTransportPage,
+    transportPageSize,
+    setTransportPageSize,
+    countNewTransport,
+    countDateUpdatesTransport,
+    countUnchangedTransport,
+    filteredTransportStaging,
+    totalTransportPages,
+    safeCurrentTransportPage,
+    pagedTransportStaging,
+  } = useStagingTransportView(stagingTransport);
 
   React.useEffect(() => {
     try {
@@ -692,210 +716,6 @@ export function StagingUploadView({
     showToast("เพิ่มแถวว่างใหม่แล้ว กรอกข้อมูลและกดบันทึกเพื่อบรรจุลงตาราง");
   };
 
-  // Staging Jobs Memoized Filters & Pagination
-  const countGenuineNew = useMemo(
-    () =>
-      stagingData?.filter((r) => r.isGenuineNew && r.actionType === "new")
-        .length || 0,
-    [stagingData]
-  );
-  const countDateUpdates = useMemo(
-    () =>
-      stagingData?.filter(
-        (r) => r.actionType === "update" && (r.isDateChanged || r.isStatusChanged)
-      ).length || 0,
-    [stagingData]
-  );
-  const countCustomsUpdates = useMemo(
-    () =>
-      stagingData?.filter(
-        (r) => r.actionType === "update" && r.isCustomsChanged
-      ).length || 0,
-    [stagingData]
-  );
-  const countUnchanged = useMemo(
-    () =>
-      stagingData?.filter(
-        (r) =>
-          r.actionType === "update" &&
-          !r.isDateChanged &&
-          !r.isCustomsChanged &&
-          !r.isStatusChanged
-      ).length || 0,
-    [stagingData]
-  );
-  const countLockedOld = useMemo(
-    () =>
-      stagingData?.filter(
-        (r) => (r.isPastOrOld || r.isBlankDummy) && r.actionType === "new"
-      ).length || 0,
-    [stagingData]
-  );
-  const selNewCount = useMemo(
-    () =>
-      stagingData?.filter(
-        (r) =>
-          selectedIds.has(r.id) && r.isGenuineNew && r.actionType === "new"
-      ).length || 0,
-    [stagingData, selectedIds]
-  );
-  const selDateUpdateCount = useMemo(
-    () =>
-      stagingData?.filter(
-        (r) =>
-          selectedIds.has(r.id) &&
-          r.actionType === "update" &&
-          (r.isDateChanged || r.isStatusChanged)
-      ).length || 0,
-    [stagingData, selectedIds]
-  );
-  const selCustomsUpdateCount = useMemo(
-    () =>
-      stagingData?.filter(
-        (r) =>
-          selectedIds.has(r.id) &&
-          r.actionType === "update" &&
-          r.isCustomsChanged
-      ).length || 0,
-    [stagingData, selectedIds]
-  );
-  const countActionable =
-    countGenuineNew +
-    (stagingData?.filter(
-      (r) =>
-        r.actionType === "update" &&
-        (r.isDateChanged || r.isCustomsChanged || r.isStatusChanged)
-    ).length || 0);
-  const selUpdateCount =
-    stagingData?.filter(
-      (r) =>
-        selectedIds.has(r.id) &&
-        r.actionType === "update" &&
-        (r.isDateChanged || r.isCustomsChanged || r.isStatusChanged)
-    ).length || 0;
-
-  const filteredStaging = useMemo(() => {
-    if (!stagingData) return [];
-    let list = [...stagingData];
-    if (previewFilter === "new") {
-      list = list.filter((r) => r.isGenuineNew && r.actionType === "new");
-    } else if (previewFilter === "date_updates") {
-      list = list.filter(
-        (r) =>
-          r.actionType === "update" && (r.isDateChanged || r.isStatusChanged)
-      );
-    } else if (previewFilter === "customs_updates") {
-      list = list.filter(
-        (r) => r.actionType === "update" && r.isCustomsChanged
-      );
-    } else if (previewFilter === "unchanged") {
-      list = list.filter(
-        (r) =>
-          r.actionType === "update" &&
-          !r.isDateChanged &&
-          !r.isCustomsChanged &&
-          !r.isStatusChanged
-      );
-    } else if (previewFilter === "locked_old") {
-      list = list.filter(
-        (r) => (r.isPastOrOld || r.isBlankDummy) && r.actionType === "new"
-      );
-    }
-    if (previewQ.trim()) {
-      const q = previewQ.toLowerCase();
-      list = list.filter((r) =>
-        [r.jobNo, r.joinNo, r.customer, r.declarationNo, r.invoiceNo, r.csName]
-          .some((v) => String(v || "").toLowerCase().includes(q))
-      );
-    }
-    return list;
-  }, [stagingData, previewFilter, previewQ]);
-
-  const totalPages = Math.max(1, Math.ceil(filteredStaging.length / pageSize));
-  const safeCurrentPage = Math.min(currentPage, totalPages);
-  const pagedStaging = useMemo(() => {
-    const start = (safeCurrentPage - 1) * pageSize;
-    return filteredStaging.slice(start, start + pageSize);
-  }, [filteredStaging, safeCurrentPage, pageSize]);
-
-  // Staging Transport Memoized Filters & Pagination
-  const countNewTransport = useMemo(
-    () =>
-      stagingTransport?.filter((t) => t.isNew || t.actionType === "new")
-        .length || 0,
-    [stagingTransport]
-  );
-  const countDateUpdatesTransport = useMemo(
-    () =>
-      stagingTransport?.filter(
-        (t) =>
-          (!t.isNew || t.actionType === "update") &&
-          (t.isDateChanged || t.isDriverChanged || t.isPlateChanged)
-      ).length || 0,
-    [stagingTransport]
-  );
-  const countUnchangedTransport = useMemo(
-    () =>
-      stagingTransport?.filter(
-        (t) =>
-          (!t.isNew || t.actionType === "update") &&
-          !t.isDateChanged &&
-          !t.isDriverChanged &&
-          !t.isPlateChanged
-      ).length || 0,
-    [stagingTransport]
-  );
-
-  const filteredTransportStaging = useMemo(() => {
-    if (!stagingTransport) return [];
-    let list = [...stagingTransport];
-    if (transportFilter === "new") {
-      list = list.filter((t) => t.isNew || t.actionType === "new");
-    } else if (transportFilter === "date_updates") {
-      list = list.filter(
-        (t) => t.isDateChanged || t.isDriverChanged || t.isPlateChanged
-      );
-    } else if (transportFilter === "existing") {
-      list = list.filter(
-        (t) =>
-          !t.isNew &&
-          t.actionType === "update" &&
-          !t.isDateChanged &&
-          !t.isDriverChanged &&
-          !t.isPlateChanged
-      );
-    }
-    if (transportQ.trim()) {
-      const q = transportQ.toLowerCase();
-      list = list.filter((t) =>
-        [
-          t.tripNo,
-          t.transportNo,
-          t.jobNo,
-          t.customer,
-          t.plateNo,
-          t.driverName,
-          t.driver,
-          t.transporter,
-          t.container,
-          t.pickupLocation,
-          t.deliveryLocation,
-          t.status,
-        ].some((v) => String(v || "").toLowerCase().includes(q))
-      );
-    }
-    return list;
-  }, [stagingTransport, transportFilter, transportQ]);
-
-  const totalTransportPages = Math.max(
-    1,
-    Math.ceil(filteredTransportStaging.length / transportPageSize)
-  );
-  const safeCurrentTransportPage = Math.min(transportPage, totalTransportPages);
-  const pagedTransportStaging = useMemo(() => {
-    const start = (safeCurrentTransportPage - 1) * transportPageSize;
-    return filteredTransportStaging.slice(start, start + transportPageSize);
-  }, [filteredTransportStaging, safeCurrentTransportPage, transportPageSize]);
 
   return (
     <div className="space-y-6">
@@ -968,49 +788,7 @@ export function StagingUploadView({
         />
       )}
 
-      {/* 3a. เที่ยวรถในระบบที่ไม่อยู่ในไฟล์ที่อัปโหลด */}
-      {missingTrips.length > 0 && (
-        <section
-          className="bg-amber-50 border border-amber-200 rounded-xl p-4 shadow-xs"
-          aria-label="เที่ยวรถในระบบที่ไม่อยู่ในไฟล์"
-        >
-          <h3 className="text-[14px] font-bold text-amber-900">
-            ⚠ เที่ยวรถในระบบที่ไม่อยู่ในไฟล์นี้ {missingTrips.length} เที่ยว
-          </h3>
-          <p className="text-[12px] text-amber-800 mt-1">
-            ตรวจเฉพาะเดือนที่ไฟล์ครอบคลุม และไม่นับเที่ยวที่ยกเลิกแล้ว — ระบบไม่ลบหรือแก้เที่ยวเหล่านี้อัตโนมัติ
-            กรุณาตรวจกับระบบ FWD แล้วแก้สถานะเองถ้าจำเป็น
-          </p>
-          <div className="mt-3 overflow-x-auto">
-            <table className="w-full text-left text-[12px] border-collapse min-w-[760px]">
-              <thead className="text-amber-900/80">
-                <tr className="border-b border-amber-200">
-                  <th className="py-1.5 pr-3 font-semibold">เลขเที่ยวรถ</th>
-                  <th className="py-1.5 pr-3 font-semibold">Job No</th>
-                  <th className="py-1.5 pr-3 font-semibold">ลูกค้า</th>
-                  <th className="py-1.5 pr-3 font-semibold">สถานะในระบบ</th>
-                  <th className="py-1.5 pr-3 font-semibold">วันส่งมอบ</th>
-                  <th className="py-1.5 font-semibold">ข้อสังเกต</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-amber-100 text-slate-800 tabular-nums">
-                {missingTrips.map((t) => (
-                  <tr key={t.tripNo}>
-                    <td className="py-1.5 pr-3 font-mono font-semibold">{t.tripNo}</td>
-                    <td className="py-1.5 pr-3 font-mono">{t.jobNo || "—"}</td>
-                    <td className="py-1.5 pr-3 max-w-[220px] truncate" title={t.customer}>
-                      {t.customer || "—"}
-                    </td>
-                    <td className="py-1.5 pr-3">{t.status || "—"}</td>
-                    <td className="py-1.5 pr-3">{t.deliverDate ? fmtDate(t.deliverDate) : "—"}</td>
-                    <td className="py-1.5 text-amber-900">{t.hint}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      )}
+      <MissingTripsPanel trips={missingTrips} />
 
       {/* 3. STAGING TRANSPORT TABLE */}
       {stagingTransport && stagingTransport.length > 0 && (
