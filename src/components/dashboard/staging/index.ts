@@ -8,3 +8,5 @@ export * from "./apply-staging";
 export * from "./useStagingJobsView";
 export * from "./useStagingTransportView";
 export * from "./MissingTripsPanel";
+export * from "./useStagingSelection";
+export * from "./useStagingRowEdit";

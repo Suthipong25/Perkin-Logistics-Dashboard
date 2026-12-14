@@ -18,10 +18,11 @@ import {
   useStagingJobsView,
   useStagingTransportView,
   MissingTripsPanel,
+  useStagingSelection,
+  useStagingRowEdit,
   type MissingTrip,
 } from "./staging";
-import { AMBIGUOUS_NOTE, buildJobIndex, resolveByKeys } from "@/lib/job-match";
-import { todayBangkok } from "@/lib/completion";
+import { buildJobIndex } from "@/lib/job-match";
 
 export type { StagingRecord, StagingTransportRecord };
 
@@ -56,8 +57,6 @@ export function StagingUploadView({
   const [uploadProgress, setUploadProgress] = useState<number>(-1);
   const [isProcessing, setIsProcessing] = useState(false);
   const [stagingData, setStagingData] = useState<StagingRecord[] | null>(null);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editForm, setEditForm] = useState<Partial<StagingRecord>>({});
 
   // Transport Staging State
   const [stagingTransport, setStagingTransport] = useState<
@@ -65,16 +64,27 @@ export function StagingUploadView({
   >(null);
   // เที่ยวรถที่มีในระบบแต่ไม่อยู่ในไฟล์ที่อัปโหลด (แจ้งให้ตรวจ ไม่ลบอัตโนมัติ)
   const [missingTrips, setMissingTrips] = useState<MissingTrip[]>([]);
-  const [selectedTransportIds, setSelectedTransportIds] = useState<Set<string>>(
-    new Set()
-  );
 
   const [uploadSummary, setUploadSummary] = useState<UploadSummary | null>(
     null
   );
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   // กันการกดบันทึกซ้ำระหว่างรอ API
   const savingRef = React.useRef(false);
+
+  // การเลือกแถว (งาน + เที่ยวรถ)
+  const {
+    selectedIds,
+    setSelectedIds,
+    selectedTransportIds,
+    setSelectedTransportIds,
+    toggleSelectRow,
+    handleSelectSafeOnly,
+    handleDeselectAll,
+    toggleSelectTransport,
+    handleSelectSafeTransportOnly,
+    handleSelectAllTransport,
+    handleDeselectAllTransport,
+  } = useStagingSelection({ stagingData, stagingTransport, showToast });
 
   // ตัวกรอง/ค้นหา/แบ่งหน้า/ตัวนับ ของตาราง Staging (state อยู่ใน hook, ตัวอัปโหลดตั้งค่าเริ่มต้นผ่าน setter)
   const {
@@ -130,88 +140,25 @@ export function StagingUploadView({
   const jobIndex = useMemo(() => buildJobIndex(jobs), [jobs]);
   const jobsById = useMemo(() => new Map(jobs.map((j) => [String(j.id), j] as const)), [jobs]);
 
-  // Selection handlers
-  const toggleSelectRow = (id: string) => {
-    const target = stagingData?.find((r) => r.id === id);
-    if (target && !isSelectable(target)) {
-      if (target.isAmbiguous) {
-        showToast(AMBIGUOUS_NOTE);
-      } else if (
-        target.actionType === "update" &&
-        !target.isDateChanged &&
-        !target.isCustomsChanged &&
-        !target.isStatusChanged
-      ) {
-        showToast(
-          "⚪ งานเดิมในระบบแล้ว (วันเวลาและสถานะไม่เปลี่ยน) • ข้ามเพื่อไม่ให้งานบวม"
-        );
-      } else if (target.isPastOrOld) {
-        showToast(
-          "🛡️ ล็อกงานเก่า: ข้อมูลก่อน พ.ย. 2026 เพื่อไม่ให้จำนวนงานเดิมบวม"
-        );
-      } else {
-        showToast("⚠️ ข้อมูลไม่สมบูรณ์ (ไม่มีตู้/น้ำหนัก/BL) ข้ามเพื่อความถูกต้อง");
-      }
-      return;
-    }
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
-
-  const handleSelectSafeOnly = () => {
-    if (stagingData) {
-      const safe = computeSafeSelection(stagingData);
-      setSelectedIds(safe);
-      showToast(
-        `เลือกเฉพาะงานใหม่ประจำงวดแล้ว (${safe.size} รายการ) · ป้องกันยอดเดือนเก่าบวม`
-      );
-    }
-  };
-
-  const handleDeselectAll = () => {
-    setSelectedIds(new Set());
-    showToast("ยกเลิกการเลือกทั้งหมดแล้ว");
-  };
-
-  const toggleSelectTransport = (id: string) => {
-    setSelectedTransportIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
-
-  const handleSelectSafeTransportOnly = () => {
-    if (stagingTransport) {
-      const safeIds = new Set<string>();
-      for (const t of stagingTransport) {
-        if (isActionableTrip(t)) {
-          safeIds.add(t.id);
-        }
-      }
-      setSelectedTransportIds(safeIds);
-      showToast(
-        `เลือกเฉพาะเที่ยวใหม่และอัปเดตข้อมูลแล้ว (${safeIds.size} เที่ยว) • ข้ามเที่ยวเดิม`
-      );
-    }
-  };
-
-  const handleSelectAllTransport = () => {
-    if (stagingTransport) {
-      setSelectedTransportIds(new Set(stagingTransport.map((t) => t.id)));
-      showToast(`เลือกเที่ยวรถทั้งหมดแล้ว (${stagingTransport.length} เที่ยว)`);
-    }
-  };
-
-  const handleDeselectAllTransport = () => {
-    setSelectedTransportIds(new Set());
-    showToast("ยกเลิกการเลือกเที่ยวรถทั้งหมด");
-  };
+  // แก้ไข / ลบ / เพิ่มแถว Staging (ในหน่วยความจำ)
+  const {
+    editingId,
+    editForm,
+    setEditForm,
+    handleStartEdit,
+    handleCancelEdit,
+    handleSaveEdit,
+    handleDeleteRow,
+    handleAddNewRow,
+  } = useStagingRowEdit({
+    stagingData,
+    setStagingData,
+    uploadSummary,
+    setUploadSummary,
+    jobIndex,
+    setCurrentPage,
+    showToast,
+  });
 
   const handleClearAll = () => {
     setStagingData(null);
@@ -600,121 +547,6 @@ export function StagingUploadView({
     }
   };
 
-  // Row inline edit handlers
-  const handleStartEdit = (record: StagingRecord) => {
-    setEditingId(record.id);
-    setEditForm({ ...record });
-  };
-
-  const handleCancelEdit = () => {
-    setEditingId(null);
-    setEditForm({});
-  };
-
-  const handleSaveEdit = (id: string) => {
-    if (!stagingData) return;
-    const cleanJobNo = (editForm.jobNo || "").trim().toUpperCase();
-    if (!cleanJobNo) {
-      showToast("กรุณาระบุเลข Job No ก่อนบันทึก");
-      return;
-    }
-    const rematch = resolveByKeys(jobIndex, cleanJobNo, undefined, editForm);
-    const existsInMaster = Boolean(rematch.job) || rematch.ambiguous;
-    const updated = stagingData.map((r) => {
-      if (r.id !== id) return r;
-      // เลขงานไม่เปลี่ยน = คงแถวเป้าหมายเดิม
-      const sameNo = cleanJobNo === r.jobNo;
-      const merged: StagingRecord = {
-        ...r,
-        ...editForm,
-        jobNo: cleanJobNo,
-        targetId: sameNo ? r.targetId : rematch.job?.id,
-        isAmbiguous: sameNo ? r.isAmbiguous : rematch.ambiguous,
-        actionType: existsInMaster ? "update" : "new",
-        customer:
-          (editForm.customer || "").trim() ||
-          (existsInMaster
-            ? rematch.job?.customer || "—"
-            : "ลูกค้าใหม่"),
-        validationStatus: !sameNo && rematch.ambiguous ? "warning" : "valid",
-        validationNote: (sameNo ? r.isAmbiguous : rematch.ambiguous) ? AMBIGUOUS_NOTE : undefined,
-      };
-      return merged;
-    });
-
-    setStagingData(updated);
-    setEditingId(null);
-    setEditForm({});
-
-    if (uploadSummary) {
-      const newCount = updated.filter((r) => r.actionType === "new").length;
-      const updateCount = updated.filter(
-        (r) => r.actionType === "update"
-      ).length;
-      setUploadSummary({
-        ...uploadSummary,
-        rows: updated.length,
-        newJobs: newCount,
-        updatedJobs: updateCount,
-      });
-    }
-
-    showToast(`บันทึกการแก้ไข Job: ${cleanJobNo} ในตารางเรียบร้อย`);
-  };
-
-  const handleDeleteRow = (id: string) => {
-    if (!stagingData) return;
-    const target = stagingData.find((r) => r.id === id);
-    const updated = stagingData.filter((r) => r.id !== id);
-    setStagingData(updated);
-    if (editingId === id) {
-      setEditingId(null);
-      setEditForm({});
-    }
-    if (uploadSummary) {
-      const newCount = updated.filter((r) => r.actionType === "new").length;
-      const updateCount = updated.filter(
-        (r) => r.actionType === "update"
-      ).length;
-      setUploadSummary({
-        ...uploadSummary,
-        rows: updated.length,
-        newJobs: newCount,
-        updatedJobs: updateCount,
-      });
-    }
-    showToast(`ลบ Job ${target?.jobNo || ""} ออกจากตาราง Staging เรียบร้อย`);
-  };
-
-  const handleAddNewRow = () => {
-    const newId = `manual-${Date.now()}`;
-    const newRecord: StagingRecord = {
-      id: newId,
-      actionType: "new",
-      jobNo: "",
-      customer: "",
-      fileType: uploadSummary?.fileType?.includes("ใบขน") ? "customs" : "fwd",
-      status: "In Progress",
-      customsStatus: "0109",
-      etd: todayBangkok(),
-      validationStatus: "warning",
-      validationNote: "ระบุ Job No",
-    };
-    const updated = [newRecord, ...(stagingData || [])];
-    setStagingData(updated);
-    setEditingId(newId);
-    setEditForm({ ...newRecord });
-    setCurrentPage(1);
-    if (uploadSummary) {
-      setUploadSummary({
-        ...uploadSummary,
-        rows: updated.length,
-        newJobs: updated.filter((r) => r.actionType === "new").length,
-        updatedJobs: updated.filter((r) => r.actionType === "update").length,
-      });
-    }
-    showToast("เพิ่มแถวว่างใหม่แล้ว กรอกข้อมูลและกดบันทึกเพื่อบรรจุลงตาราง");
-  };
 
 
   return (
