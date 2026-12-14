@@ -18,7 +18,7 @@
  * ============================================================================
  */
 
-import React, { useState, useMemo, useRef, useEffect } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { JobRecord } from "@/types/dashboard";
 import {
   SERVICES,
@@ -36,12 +36,13 @@ import {
   jobDeadline,
   currentMonthKey,
 } from "@/lib/dashboard-helpers";
-import { Search, Layers, Plane, Ship, X, ChevronDown, Check, Calendar } from "lucide-react";
+import { Search, Layers, Plane, Ship, X, Check, Calendar } from "lucide-react";
 import { ShipmentKpiCards, isKpiShipment } from "./overview/ShipmentKpiCards";
 import { DailyCompleteCard, DailyCompletePanel } from "./overview/DailyComplete";
 import { buildDayStats, useCompletedMap } from "./overview/useDailyComplete";
 import { fmtDayShort } from "@/lib/completion";
 import ColumnFilter, { countOptions, FilterOptions, FilterText } from "./ColumnFilter";
+import ChecklistDropdown from "./ChecklistDropdown";
 
 /**
  * ลำดับกลุ่มหมวดงานตามที่ผู้ใช้งานกำหนด: SHAI -> SHSE -> SHSI -> SHAE -> อื่นๆ
@@ -190,46 +191,16 @@ export default function JobsTable({
 
   // กรองตามผู้นำเข้า / ส่งออก (รองรับการเลือกหลายบริษัทแบบ Checklist; ว่าง = ทั้งหมด)
   const [selectedCustomers, setSelectedCustomers] = useState<string[]>([]);
-  const [customerDropdownOpen, setCustomerDropdownOpen] = useState(false);
   const [customerSearch, setCustomerSearch] = useState("");
-  const customerDropdownRef = useRef<HTMLDivElement>(null);
 
   // กรองตามผู้ดูแลงาน CS (เลือกได้หลายคนแบบ Checklist; ว่าง = ทั้งหมด)
   const [selectedCs, setSelectedCs] = useState<string[]>([]);
-  const [csDropdownOpen, setCsDropdownOpen] = useState(false);
-  const csDropdownRef = useRef<HTMLDivElement>(null);
 
   // ซิงก์เฉพาะเมื่อผู้ใช้เปลี่ยนเดือนจากแถบด้านบนของหน้า Overview
   useEffect(() => {
     setSelectedMonths(monthFilter && monthFilter !== "all" ? [monthFilter] : [defaultMonth]);
     setPageNum(1);
   }, [monthFilter, defaultMonth]);
-
-  // ปิดเมนู Checklist เมื่อคลิกด้านนอกหรือกดปุ่ม Escape (รวมศูนย์ใน Effect เดียว)
-  useEffect(() => {
-    if (!customerDropdownOpen && !csDropdownOpen) return;
-    function handleOutside(e: MouseEvent) {
-      const target = e.target as Node;
-      if (customerDropdownRef.current && !customerDropdownRef.current.contains(target)) {
-        setCustomerDropdownOpen(false);
-      }
-      if (csDropdownRef.current && !csDropdownRef.current.contains(target)) {
-        setCsDropdownOpen(false);
-      }
-    }
-    function handleKey(e: KeyboardEvent) {
-      if (e.key === "Escape") {
-        setCustomerDropdownOpen(false);
-        setCsDropdownOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", handleOutside);
-    document.addEventListener("keydown", handleKey);
-    return () => {
-      document.removeEventListener("mousedown", handleOutside);
-      document.removeEventListener("keydown", handleKey);
-    };
-  }, [customerDropdownOpen, csDropdownOpen]);
 
   // แถบรอบเดือน: เลือกได้ทีละเดือน (ไม่มีตัวเลือกทุกเดือน)
   const selectMonth = (key: string) => {
@@ -765,119 +736,102 @@ export default function JobsTable({
         </div>
 
         {/* ดรอปดาวน์กรองผู้นำเข้า / ส่งออก แบบ Checklist (เลือกได้หลายบริษัท) */}
-        <div className="relative" ref={customerDropdownRef}>
-          <button
-            type="button"
-            onClick={() => setCustomerDropdownOpen((v) => !v)}
-            aria-expanded={customerDropdownOpen}
-            aria-haspopup="listbox"
-            aria-label="กรองตามผู้นำเข้า / ส่งออก (เลือกได้หลายรายการ)"
-            className={`h-9 px-3 max-w-[270px] rounded-lg border text-xs font-medium outline-none inline-flex items-center justify-between gap-2 transition-colors cursor-pointer ${
-              selectedCustomers.length > 0
-                ? "border-[#0284c7] bg-[#f0f9ff] text-[#0369a1] font-semibold ring-1 ring-[#0284c7]"
-                : "border-slate-200 bg-white text-slate-800 hover:border-slate-300 focus-visible:border-[#073766]"
-            }`}
-          >
-            <span className="truncate">
-              {selectedCustomers.length === 0
-                ? `ผู้นำเข้า / ส่งออกทั้งหมด (${customerOptions.length})`
-                : selectedCustomers.length === 1
-                ? selectedCustomers[0]
-                : `เลือกแล้ว ${selectedCustomers.length} บริษัท`}
-            </span>
-            <ChevronDown
-              className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ${
-                customerDropdownOpen ? "rotate-180" : ""
-              }`}
-            />
-          </button>
-
-          {customerDropdownOpen && (
-            <div className="absolute left-0 top-full mt-1.5 z-50 w-[330px] max-w-[90vw] rounded-lg border border-slate-200 bg-white shadow-xl overflow-hidden">
-              <div className="p-2 border-b border-slate-100 bg-slate-50/70 space-y-1.5">
-                <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="search"
-                    value={customerSearch}
-                    onChange={(e) => setCustomerSearch(e.target.value)}
-                    placeholder="ค้นหาชื่อบริษัทผู้นำเข้า / ส่งออก…"
-                    aria-label="ค้นหาชื่อบริษัทผู้นำเข้า / ส่งออก"
-                    className="w-full h-8 pl-8 pr-2.5 rounded-md border border-slate-200 bg-white text-xs text-slate-800 outline-none focus:border-[#0284c7]"
-                  />
-                </div>
-                <div className="flex items-center justify-between gap-2 px-1 text-[11px]">
-                  <span className="text-slate-500 font-medium tabular-nums">
-                    เลือกได้หลายบริษัท ({selectedCustomers.length}/{customerOptions.length})
-                  </span>
-                  <div className="flex items-center gap-2 shrink-0">
-                    {!allVisibleCustomersSelected && filteredCustomerOptions.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={selectAllVisibleCustomers}
-                        className="text-[#0284c7] hover:underline font-semibold cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0284c7]"
-                      >
-                        {customerSearch.trim()
-                          ? `เลือกทั้งหมด (${filteredCustomerOptions.length})`
-                          : "เลือกทั้งหมด"}
-                      </button>
-                    )}
-                    {selectedCustomers.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedCustomers([]);
-                          setPageNum(1);
-                        }}
-                        className="text-slate-500 hover:text-slate-800 hover:underline font-semibold cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#073766]"
-                      >
-                        ล้างทั้งหมด
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              <div className="max-h-[280px] overflow-y-auto divide-y divide-slate-50 p-1" role="listbox" aria-multiselectable="true">
-                {filteredCustomerOptions.map((c) => {
-                    const checked = selectedCustomers.includes(c.name);
-                    return (
-                      <button
-                        key={c.name}
-                        type="button"
-                        role="option"
-                        aria-selected={checked}
-                        onClick={() => toggleCustomer(c.name)}
-                        className={`w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-md text-xs text-left cursor-pointer select-none transition-colors ${
-                          checked
-                            ? "bg-[#f0f9ff] text-[#0369a1] font-semibold"
-                            : "text-slate-700 hover:bg-slate-50"
-                        }`}
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span
-                            className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
-                              checked
-                                ? "bg-[#0284c7] border-[#0284c7] text-white"
-                                : "border-slate-300 bg-white"
-                            }`}
-                          >
-                            {checked && <Check className="w-3 h-3 stroke-[2.5]" />}
-                          </span>
-                          <span className="truncate" title={c.name}>
-                            {c.name}
-                          </span>
-                        </div>
-                        <span className="font-mono text-[11px] text-slate-400 tabular-nums shrink-0">
-                          {c.count}
-                        </span>
-                      </button>
-                    );
-                  })}
+        <ChecklistDropdown
+          ariaLabel="กรองตามผู้นำเข้า / ส่งออก (เลือกได้หลายรายการ)"
+          active={selectedCustomers.length > 0}
+          triggerClassName="max-w-[270px]"
+          idleClassName="focus-visible:border-[#073766]"
+          panelClassName="w-[330px]"
+          label={
+            selectedCustomers.length === 0
+              ? `ผู้นำเข้า / ส่งออกทั้งหมด (${customerOptions.length})`
+              : selectedCustomers.length === 1
+              ? selectedCustomers[0]
+              : `เลือกแล้ว ${selectedCustomers.length} บริษัท`
+          }
+        >
+          <div className="p-2 border-b border-slate-100 bg-slate-50/70 space-y-1.5">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="search"
+                value={customerSearch}
+                onChange={(e) => setCustomerSearch(e.target.value)}
+                placeholder="ค้นหาชื่อบริษัทผู้นำเข้า / ส่งออก…"
+                aria-label="ค้นหาชื่อบริษัทผู้นำเข้า / ส่งออก"
+                className="w-full h-8 pl-8 pr-2.5 rounded-md border border-slate-200 bg-white text-xs text-slate-800 outline-none focus:border-[#0284c7]"
+              />
+            </div>
+            <div className="flex items-center justify-between gap-2 px-1 text-[11px]">
+              <span className="text-slate-500 font-medium tabular-nums">
+                เลือกได้หลายบริษัท ({selectedCustomers.length}/{customerOptions.length})
+              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                {!allVisibleCustomersSelected && filteredCustomerOptions.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={selectAllVisibleCustomers}
+                    className="text-[#0284c7] hover:underline font-semibold cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0284c7]"
+                  >
+                    {customerSearch.trim()
+                      ? `เลือกทั้งหมด (${filteredCustomerOptions.length})`
+                      : "เลือกทั้งหมด"}
+                  </button>
+                )}
+                {selectedCustomers.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedCustomers([]);
+                      setPageNum(1);
+                    }}
+                    className="text-slate-500 hover:text-slate-800 hover:underline font-semibold cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#073766]"
+                  >
+                    ล้างทั้งหมด
+                  </button>
+                )}
               </div>
             </div>
-          )}
-        </div>
+          </div>
+
+          <div className="max-h-[280px] overflow-y-auto divide-y divide-slate-50 p-1" role="listbox" aria-multiselectable="true">
+            {filteredCustomerOptions.map((c) => {
+                const checked = selectedCustomers.includes(c.name);
+                return (
+                  <button
+                    key={c.name}
+                    type="button"
+                    role="option"
+                    aria-selected={checked}
+                    onClick={() => toggleCustomer(c.name)}
+                    className={`w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-md text-xs text-left cursor-pointer select-none transition-colors ${
+                      checked
+                        ? "bg-[#f0f9ff] text-[#0369a1] font-semibold"
+                        : "text-slate-700 hover:bg-slate-50"
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
+                          checked
+                            ? "bg-[#0284c7] border-[#0284c7] text-white"
+                            : "border-slate-300 bg-white"
+                        }`}
+                      >
+                        {checked && <Check className="w-3 h-3 stroke-[2.5]" />}
+                      </span>
+                      <span className="truncate" title={c.name}>
+                        {c.name}
+                      </span>
+                    </div>
+                    <span className="font-mono text-[11px] text-slate-400 tabular-nums shrink-0">
+                      {c.count}
+                    </span>
+                  </button>
+                );
+              })}
+          </div>
+        </ChecklistDropdown>
 
         {/* ป้ายแสดงสถานะตัวกรองผู้นำเข้า/ส่งออก พร้อมปุ่มล้างแต่ละรายการ */}
         {selectedCustomers.length > 0 && (
@@ -922,75 +876,57 @@ export default function JobsTable({
         )}
 
         {/* ดรอปดาวน์กรองผู้ดูแลงาน CS แบบ Checklist (เลือกได้หลายคน) */}
-        <div className="relative" ref={csDropdownRef}>
-          <button
-            type="button"
-            onClick={() => setCsDropdownOpen((v) => !v)}
-            aria-expanded={csDropdownOpen}
-            aria-haspopup="listbox"
-            aria-label="กรองตามผู้ดูแลงาน CS (เลือกได้หลายคน)"
-            className={`h-9 px-3 max-w-[240px] rounded-lg border text-xs font-medium outline-none inline-flex items-center justify-between gap-2 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-[#073766] ${
-              selectedCs.length > 0
-                ? "border-[#0284c7] bg-[#f0f9ff] text-[#0369a1] font-semibold ring-1 ring-[#0284c7]"
-                : "border-slate-200 bg-white text-slate-800 hover:border-slate-300"
-            }`}
-          >
-            <span className="truncate">
-              {selectedCs.length === 0
-                ? `CS ทั้งหมด (${csOptions.length})`
-                : selectedCs.length === 1
-                ? `CS: ${csOptions.find((o) => o.key === selectedCs[0])?.label || (selectedCs[0] === NO_CS ? "ไม่ระบุ CS" : selectedCs[0])}`
-                : `CS: เลือกแล้ว ${selectedCs.length} คน`}
+        <ChecklistDropdown
+          ariaLabel="กรองตามผู้ดูแลงาน CS (เลือกได้หลายคน)"
+          active={selectedCs.length > 0}
+          triggerClassName="max-w-[240px] focus-visible:ring-2 focus-visible:ring-[#073766]"
+          panelClassName="w-[290px] text-xs text-slate-700"
+          label={
+            selectedCs.length === 0
+              ? `CS ทั้งหมด (${csOptions.length})`
+              : selectedCs.length === 1
+              ? `CS: ${csOptions.find((o) => o.key === selectedCs[0])?.label || (selectedCs[0] === NO_CS ? "ไม่ระบุ CS" : selectedCs[0])}`
+              : `CS: เลือกแล้ว ${selectedCs.length} คน`
+          }
+        >
+          <div className="px-3 py-2 border-b border-slate-100 bg-slate-50/70 flex items-center justify-between gap-2 text-[11px]">
+            <span className="text-slate-500 font-medium tabular-nums">
+              แสดงงานตาม CS ({selectedCs.length}/{csOptions.length})
             </span>
-            <ChevronDown
-              className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ${
-                csDropdownOpen ? "rotate-180" : ""
-              }`}
-            />
-          </button>
-
-          {csDropdownOpen && (
-            <div className="absolute left-0 top-full mt-1.5 z-50 w-[290px] max-w-[90vw] rounded-lg border border-slate-200 bg-white shadow-xl overflow-hidden text-xs text-slate-700">
-              <div className="px-3 py-2 border-b border-slate-100 bg-slate-50/70 flex items-center justify-between gap-2 text-[11px]">
-                <span className="text-slate-500 font-medium tabular-nums">
-                  แสดงงานตาม CS ({selectedCs.length}/{csOptions.length})
-                </span>
-                <div className="flex items-center gap-2 shrink-0">
-                  {selectedCs.length < csOptions.length && csOptions.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedCs(csOptions.map((o) => o.key));
-                        setPageNum(1);
-                      }}
-                      className="text-[#0284c7] hover:underline font-semibold cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0284c7]"
-                    >
-                      เลือกทั้งหมด
-                    </button>
-                  )}
-                  {selectedCs.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedCs([]);
-                        setPageNum(1);
-                      }}
-                      className="text-slate-500 hover:text-slate-800 hover:underline font-semibold cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#073766]"
-                    >
-                      ล้างทั้งหมด
-                    </button>
-                  )}
-                </div>
-              </div>
-              <FilterOptions
-                searchable
-                options={csOptions}
-                selected={selectedCs}
-                onToggle={toggleCs}
-              />
+            <div className="flex items-center gap-2 shrink-0">
+              {selectedCs.length < csOptions.length && csOptions.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedCs(csOptions.map((o) => o.key));
+                    setPageNum(1);
+                  }}
+                  className="text-[#0284c7] hover:underline font-semibold cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0284c7]"
+                >
+                  เลือกทั้งหมด
+                </button>
+              )}
+              {selectedCs.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedCs([]);
+                    setPageNum(1);
+                  }}
+                  className="text-slate-500 hover:text-slate-800 hover:underline font-semibold cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#073766]"
+                >
+                  ล้างทั้งหมด
+                </button>
+              )}
             </div>
-          )}
-        </div>
+          </div>
+          <FilterOptions
+            searchable
+            options={csOptions}
+            selected={selectedCs}
+            onToggle={toggleCs}
+          />
+        </ChecklistDropdown>
 
         {/* ตัวเลือกเฉพาะงานเกินกำหนด ETD */}
         <label className="inline-flex items-center gap-2 h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 cursor-pointer select-none hover:bg-slate-50 transition-colors">
