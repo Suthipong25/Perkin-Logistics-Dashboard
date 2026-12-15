@@ -332,6 +332,33 @@ export function mergeFreight(existing: FreightRecord[], incoming: FreightRecord[
   return [...kept, ...merged];
 }
 
+/**
+ * นำสถานะจาก JOB SUBMITTED SUMMARY เข้างาน Freight ที่มีอยู่ (จับคู่ด้วยเลขงาน)
+ * สถานะว่างใน PDF ไม่ทับค่าเดิม · งานที่ไม่มีในชุดเดิมไม่เพิ่ม (ข้อมูลงานหลักมาจากรายงาน Booking)
+ */
+export function applyJobSummary(
+  records: FreightRecord[],
+  summary: Map<string, JobSummaryRow>,
+): { records: FreightRecord[]; matched: number; changed: number; unknown: number } {
+  let matched = 0;
+  let changed = 0;
+  const next = records.map((r) => {
+    const s = summary.get(r.jobNo);
+    if (!s) return r;
+    matched++;
+    const status = s.status || r.status;
+    if (status !== r.status) changed++;
+    return {
+      ...r,
+      status,
+      customer: s.customer || r.customer,
+      openDate: s.openDate || r.openDate || "",
+      daysOpen: s.daysOpen || r.daysOpen || 0,
+    };
+  });
+  return { records: next, matched, changed, unknown: summary.size - matched };
+}
+
 /** id ของแถวที่แปลงจากงาน Freight (ใช้แยกออกจากงานในทะเบียนชิปเมนต์) — ค่าจริงอยู่ที่ @/domain/freight */
 export { FREIGHT_ROW_PREFIX };
 

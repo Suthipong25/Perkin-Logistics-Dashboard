@@ -11,9 +11,15 @@ export function isValidIso(iso: string | null | undefined): iso is string {
   return check.getUTCFullYear() === y && check.getUTCMonth() === m - 1 && check.getUTCDate() === d;
 }
 
+/**
+ * สร้าง formatter ครั้งเดียวแล้วใช้ซ้ำ — การสร้าง Intl.DateTimeFormat ใหม่ช้ามาก (~0.05 ms ต่อครั้ง)
+ * todayBangkok() ถูกเรียกต่อเที่ยวรถทุกเที่ยวผ่าน transportStatus() เดิมทำให้หน้าภาพรวมค้าง ~1.7 วินาที
+ */
+const BANGKOK_DATE = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok" });
+
 /** วันนี้ตามเวลาไทย YYYY-MM-DD */
 export function todayBangkok(): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok" }).format(new Date());
+  return BANGKOK_DATE.format(new Date());
 }
 
 export function shiftDay(day: string, delta: number): string {

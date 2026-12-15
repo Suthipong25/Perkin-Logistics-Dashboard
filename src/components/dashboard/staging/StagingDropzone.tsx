@@ -137,7 +137,7 @@ export function StagingDropzone({
             <input
               type="file"
               multiple
-              accept=".xlsx,.xls,.csv"
+              accept=".xlsx,.xls,.csv,.pdf"
               aria-label="เลือกไฟล์รายงาน FWD, ใบขนสินค้า หรือขนส่งเพื่ออัปโหลด"
               className="hidden"
               onChange={(e) => {
@@ -157,7 +157,7 @@ export function StagingDropzone({
               ลากไฟล์รายงานมาวางที่นี่ (รองรับหลายไฟล์พร้อมกัน)
             </h3>
             <p className="text-[12.5px] text-[#526275] mt-1 max-w-[460px]">
-              สามารถโยนรายงาน Shipping, Transport, Oversea, และ Air Freight มาพร้อมกันได้เลย ระบบจะแยกหมวดหมู่อัตโนมัติ (.xlsx / .xls / .csv)
+              สามารถโยนรายงาน Shipping, Transport, Oversea, และ Air Freight มาพร้อมกันได้เลย ระบบจะแยกหมวดหมู่อัตโนมัติ (.xlsx / .xls / .csv) · PDF สรุปงาน (JOB SUBMITTED SUMMARY) ใช้อัปเดตสถานะงาน Freight (.pdf)
             </p>
             <div className="mt-3 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-[6px] bg-[#f56a22] hover:bg-[#e05612] text-white font-medium text-xs shadow-2xs transition-colors">
               <UploadCloud className="w-3.5 h-3.5" />

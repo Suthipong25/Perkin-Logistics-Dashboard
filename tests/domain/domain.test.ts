@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyJob, computeNextAction, isStageAdvance } from "@/domain/jobs/job-status";
+import { classifyJob, computeNextAction, isStageAdvance, withJoinAdvancedStatus } from "@/domain/jobs/job-status";
 import { getJobMonth, jobDeadline } from "@/domain/jobs/job-dates";
 import { buildUpdatedJob, customsRank, mergeStagingJobRows } from "@/domain/jobs/job-merge";
 import { transportStatus } from "@/domain/transport/trip-status";
@@ -13,6 +13,38 @@ describe("job status", () => {
     expect(classifyJob(makeJob({ jobNo: "A", statusDetail: "Job Booking Request" }))).toBe("Booking");
     expect(classifyJob(makeJob({ jobNo: "A", statusDetail: "Job Waiting" }))).toBe("Waiting");
     expect(classifyJob(makeJob({ jobNo: "A" }))).toBe("Control");
+  });
+
+  describe("withJoinAdvancedStatus (Freight ยืมสถานะจากงานชิปปิ้งที่ Join)", () => {
+    const frt = (jobNo: string, statusDetail: string) =>
+      makeJob({ jobNo, id: `freight:${jobNo}`, service: "Freight", statusDetail });
+
+    it("advances a freight row to the linked shipping job's later stage", () => {
+      const ship = makeJob({ jobNo: "SHSI26120009", joinNo: "SI26110028 (SEA)", status: "Completed", statusDetail: "Job Complete" });
+      const [out] = withJoinAdvancedStatus([frt("SI26110028", "Job Control")], [ship]);
+      expect(classifyJob(out)).toBe("Completed");
+      expect(out.statusDetail).toBe("Job Complete");
+    });
+
+    it("uses the most advanced of several linked shipping jobs", () => {
+      const a = makeJob({ jobNo: "SHSI1", joinNo: "SI1", statusDetail: "Job Waiting" });
+      const b = makeJob({ jobNo: "SHSI2", joinNo: "SI1", statusDetail: "Job Control" });
+      const [out] = withJoinAdvancedStatus([frt("SI1", "Job Control")], [a, b]);
+      expect(classifyJob(out)).toBe("Waiting");
+    });
+
+    it("never moves a freight row backwards, and ignores cancelled / non-freight rows", () => {
+      const ship = makeJob({ jobNo: "SHSI1", joinNo: "SI1", statusDetail: "Job Control" });
+      const done = frt("SI1", "Job Complete");
+      const cancelledShip = makeJob({ jobNo: "SHSI2", joinNo: "SI2", statusDetail: "Job Cancel" });
+      const plain = makeJob({ jobNo: "SI3", statusDetail: "Job Control" });
+      const doneShip = makeJob({ jobNo: "SHSI3", joinNo: "SI3", status: "Completed", statusDetail: "Job Complete" });
+      const rows = [done, frt("SI2", "Job Control"), plain];
+      const out = withJoinAdvancedStatus(rows, [ship, cancelledShip, doneShip]);
+      expect(out[0]).toBe(done);
+      expect(classifyJob(out[1])).toBe("Control");
+      expect(out[2]).toBe(plain);
+    });
   });
 
   it("only allows forward moves (cancel/uncancel always allowed)", () => {

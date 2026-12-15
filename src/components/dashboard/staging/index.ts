@@ -10,3 +10,4 @@ export * from "./useStagingTransportView";
 export * from "./MissingTripsPanel";
 export * from "./useStagingSelection";
 export * from "./useStagingRowEdit";
+export * from "./FreightStatusPreview";

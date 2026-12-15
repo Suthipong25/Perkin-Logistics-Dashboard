@@ -385,7 +385,8 @@ export default function OverviewView({
 
   /* --------------------------------------------------------------------------
    * 4 กราฟสถานะ: นับตาม "วันที่งานเข้าแต่ละสถานะ" (ใช้ stageLog ร่วมกับ useCompletedMap ด้านบน)
-   * - Booking = Job Date, Control = Clear Date (ใช้ก่อนเสมอถ้ามี; ไม่มี → log → ETD/ETA)
+   * - Booking = Job Date → ETD (ส่งออก) / ETA (นำเข้า) → log
+   * - Control = Clear Date → ETD/ETA → log
    * - Waiting / Complete = วันที่จาก log ใน job_history; ไม่มี log → ประมาณจากวันเคลียร์
    * -------------------------------------------------------------------------- */
 
@@ -418,7 +419,12 @@ export default function OverviewView({
       const cur = classifyJob(j);
       const reached = cur === "Cancelled" ? -1 : ORDER.indexOf(cur);
       ORDER.forEach((st, i) => {
-        const date = fieldDate(st, j) || logged?.get(st) || (i <= reached ? estimate(st, j) : "");
+        const est = i <= reached ? estimate(st, j) : "";
+        // Booking/Control: วัน log คือวันที่อัปโหลดไฟล์ ไม่ใช่วันของงาน → ใช้ ETD/ETA ก่อน log
+        const date =
+          st === "Booking" || st === "Control"
+            ? fieldDate(st, j) || est || logged?.get(st) || ""
+            : fieldDate(st, j) || logged?.get(st) || est;
         if (date) jobEv[st].push({ item: j, date });
       });
     }

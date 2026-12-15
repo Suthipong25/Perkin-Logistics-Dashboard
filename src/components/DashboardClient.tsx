@@ -5,14 +5,14 @@
  * PERKIN LOGISTICS DASHBOARD — MAIN CLIENT ORCHESTRATOR
  * ============================================================================
  * ไฟล์คอมโพเนนต์หลักที่ทำหน้าที่เป็น Orchestrator ควบคุมหน้าจอทั้งหมดของ Dashboard
- * 
+ *
  * สถาปัตยกรรมและการแบ่งโมดูล (Component Architecture):
  * 1. OverviewView: ภาพรวม KPI, สัดส่วนบริการ 5 หมวด, กราฟแนวโน้ม, และคิวงานค้าง
  * 2. JobsTable: ตารางงานทั้งหมด ค้นหา กรองเดือน กรองบริการ กรองสถานะ และ Pagination
  * 3. TransportTable: ตารางเดินรถในประเทศ แยกขนาดตู้ 40' HC/DC, 20' DC, รถบรรทุก
  * 4. SafetyRecoveryView: ระบบความปลอดภัย สำรอง Snapshot กู้คืน และตรวจจับจุดกรอกผิด
  * 5. JobDrawer: หน้าต่างสไลด์ดูรายละเอียด e-Customs 0409 และแก้ไขข้อมูล Web-to-Excel
- * 
+ *
  * การเชื่อมต่อข้อมูลแบบ Real-time:
  * - Silent Auto-polling: ดึงข้อมูลสดจาก SharePoint ทุกๆ 15 วินาที ผ่าน `/api/sync`
  * - Two-Way Web-to-Excel Sync: เมื่อแก้ไขใน JobDrawer ข้อมูลจะถูกเขียนลง Excel
@@ -29,23 +29,42 @@ import {
   QualityAlertsReport,
   SnapshotManifestEntry,
 } from "@/types/dashboard";
-import { withJoinDeadlines, withJoinBookingStatus } from "@/lib/dashboard-helpers";
+import {
+  withJoinDeadlines,
+  withJoinBookingStatus,
+} from "@/lib/dashboard-helpers";
+import { withJoinAdvancedStatus } from "@/domain/jobs/job-status";
 import { PAGE_KEYS, type PageKey as AppPageKey } from "@/lib/permissions";
 
 // นำเข้าคอมโพเนนต์ย่อยที่แยกส่วนไว้ในโฟลเดอร์ src/components/dashboard/
+// หน้าแรก (ภาพรวม) และ JobDrawer (แสดงทุกหน้า) โหลดมากับไฟล์หลัก — หน้าอื่นแยกไฟล์ JS โหลดเมื่อเปิดหน้านั้น
+import dynamic from "next/dynamic";
 import OverviewView from "./dashboard/OverviewView";
-import JobsTable from "./dashboard/JobsTable";
-import TransportTable from "./dashboard/TransportTable";
-import SafetyRecoveryView from "./dashboard/SafetyRecoveryView";
 import JobDrawer from "./dashboard/JobDrawer";
-import { StagingUploadView } from "./dashboard/StagingUploadView";
-import FreightView from "./dashboard/FreightView";
-import CompanyJobsView from "./dashboard/CompanyJobsView";
-import SoaView from "./dashboard/SoaView";
-import ActivityLogView from "./dashboard/ActivityLogView";
 import type { SoaSnapshot } from "@/lib/soa-parser";
 import AdvancesView, { useAdvancesView } from "./dashboard/AdvancesView";
-import { freightToJobRecord, mergeFreightIntoJobs, withoutFreightJobs, type FreightDataset } from "@/lib/freight-parser";
+import { useDeferredDatasets } from "./dashboard/useDeferredDatasets";
+import { TableSkeleton } from "./dashboard/Skeleton";
+
+const viewLoading = () => <TableSkeleton />;
+const JobsTable = dynamic(() => import("./dashboard/JobsTable"), { loading: viewLoading });
+const TransportTable = dynamic(() => import("./dashboard/TransportTable"), { loading: viewLoading });
+const SafetyRecoveryView = dynamic(() => import("./dashboard/SafetyRecoveryView"), { loading: viewLoading });
+const StagingUploadView = dynamic(
+  () => import("./dashboard/StagingUploadView").then((m) => m.StagingUploadView),
+  { loading: viewLoading },
+);
+const FreightView = dynamic(() => import("./dashboard/FreightView"), { loading: viewLoading });
+const CompanyJobsView = dynamic(() => import("./dashboard/CompanyJobsView"), { loading: viewLoading });
+const SoaView = dynamic(() => import("./dashboard/SoaView"), { loading: viewLoading });
+const ActivityLogView = dynamic(() => import("./dashboard/ActivityLogView"), { loading: viewLoading });
+import type { DeferrableDataset } from "@/lib/page-data";
+import {
+  freightToJobRecord,
+  mergeFreightIntoJobs,
+  withoutFreightJobs,
+  type FreightDataset,
+} from "@/lib/freight-parser";
 
 import {
   LayoutDashboard,
@@ -64,7 +83,6 @@ import {
   History,
   X,
 } from "lucide-react";
-
 
 /* ============================================================================
  * 1. TYPES & PAGE METADATA CONFIGURATION
@@ -139,6 +157,8 @@ interface DashboardClientProps {
   initialEdit?: boolean;
   /** ดึงข้อมูลจากฐานข้อมูลไม่ได้ กำลังแสดงข้อมูลสำรอง */
   dbUnavailable?: boolean;
+  /** ข้อมูลชุดที่ไม่ได้ส่งมากับหน้าแรก (ดึงทีหลังผ่าน /api/dashboard?include=...) */
+  deferredData?: readonly DeferrableDataset[];
   /** User ID ที่ login อยู่ */
   currentUser?: string;
   /** หน้าที่ผู้ใช้นี้มีสิทธิ์เข้า (เมนูอื่นจะถูกซ่อน) */
@@ -158,6 +178,7 @@ export default function DashboardClient({
   initialJobNo,
   initialEdit = false,
   dbUnavailable = false,
+  deferredData = [],
   currentUser = "",
   allowedPages = PAGE_KEYS,
 }: DashboardClientProps) {
@@ -176,10 +197,11 @@ export default function DashboardClient({
 
   // ข้อมูลงาน ชิปเมนต์ เที่ยวรถ และเงินทดรองจ่าย
   const [jobs, setJobs] = useState<JobRecord[]>(initialJobs);
-  const [transport, setTransport] = useState<TransportRecord[]>(initialTransport);
+  const [transport, setTransport] =
+    useState<TransportRecord[]>(initialTransport);
   const [advances, setAdvances] = useState<AdvanceRecord[]>(initialAdvances);
   const [freight, setFreight] = useState<FreightDataset>(
-    initialFreight ?? { records: [], generatedAt: "", sources: [] }
+    initialFreight ?? { records: [], generatedAt: "", sources: [] },
   );
 
   // ข้อมูลด้านความปลอดภัย และข้อผิดพลาดที่ระบบตรวจจับได้
@@ -196,10 +218,10 @@ export default function DashboardClient({
       crossSheetDuplicates: [],
       unlinkedTransport: [],
       hiddenSheets: [],
-    }
+    },
   );
   const [snapshots, setSnapshots] = useState<SnapshotManifestEntry[]>(
-    initialSnapshots || []
+    initialSnapshots || [],
   );
 
   /* ==========================================================================
@@ -218,13 +240,15 @@ export default function DashboardClient({
 
   // รหัสงานที่เปิดใน Drawer (null หากปิด Drawer)
   const [selectedJobNo, setSelectedJobNo] = useState<string | null>(
-    initialJobNo || null
+    initialJobNo || null,
   );
 
   // id ของแถวที่เลือก (เลขงานซ้ำได้ จึงใช้ jobNo อย่างเดียวไม่พอ)
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
   // ใช้ initialEdit เฉพาะการเปิดครั้งแรกจาก deep-link (?edit=1) แล้วรีเซ็ตทันทีเมื่อเปิดงานอื่นหรือปิด Drawer
-  const [drawerInitialEdit, setDrawerInitialEdit] = useState<boolean>(Boolean(initialEdit));
+  const [drawerInitialEdit, setDrawerInitialEdit] = useState<boolean>(
+    Boolean(initialEdit),
+  );
 
   const openJob = (jobNo: string, id?: string) => {
     setDrawerInitialEdit(false);
@@ -250,25 +274,43 @@ export default function DashboardClient({
   // หน้าภาพรวม: หมวด Freight ใช้งาน AIR/OCEAN จากแท็บ AIR/OCEAN FREIGHT (ไม่นับเลขงานซ้ำ)
   // งาน SH… ที่ Join กับงานที่ยังเป็น Job Booking Request (รายงาน Booking ของชิปปิ้ง) → แสดงเป็น Booking Request
   const statusJobs = useMemo(
-    () => withJoinBookingStatus(jobs, jobs, freight.records.map(freightToJobRecord)),
-    [jobs, freight]
+    () =>
+      withJoinBookingStatus(
+        jobs,
+        jobs,
+        freight.records.map(freightToJobRecord),
+      ),
+    [jobs, freight],
   );
-  const overviewJobs = useMemo(() => mergeFreightIntoJobs(statusJobs, freight.records), [statusJobs, freight]);
+  // แถว Freight ที่ PDF สรุปงานยังไม่อัปเดต → ยืมขั้นที่ไกลกว่าจากงานชิปปิ้งที่ JOIN NO ชี้มา
+  const overviewJobs = useMemo(
+    () =>
+      withJoinAdvancedStatus(
+        mergeFreightIntoJobs(statusJobs, freight.records),
+        statusJobs,
+      ),
+    [statusJobs, freight],
+  );
   // ทะเบียนชิปเมนต์: ไม่แสดงงาน Freight (SI/SE/AI/AE) — ดูได้ในแท็บ AIR/OCEAN FREIGHT
   // แต่ยังยืม ETA/ETD จากงาน Join (รวม Freight) เหมือนหน้าภาพรวม เพื่อให้นับงานเลยกำหนดตรงกัน
   const shipmentJobs = useMemo(
     () => withJoinDeadlines(withoutFreightJobs(statusJobs), overviewJobs),
-    [statusJobs, overviewJobs]
+    [statusJobs, overviewJobs],
   );
 
   const sameNoJobs = useMemo(
     () => (selectedJobNo ? jobs.filter((j) => j.jobNo === selectedJobNo) : []),
-    [jobs, selectedJobNo]
+    [jobs, selectedJobNo],
   );
   const selectedJob =
-    sameNoJobs.find((j) => selectedJobId && j.id === selectedJobId) || sameNoJobs[0] || null;
+    sameNoJobs.find((j) => selectedJobId && j.id === selectedJobId) ||
+    sameNoJobs[0] ||
+    null;
 
-  const jobNoSet = useMemo(() => new Set(jobs.map((j) => j.jobNo).filter(Boolean)), [jobs]);
+  const jobNoSet = useMemo(
+    () => new Set(jobs.map((j) => j.jobNo).filter(Boolean)),
+    [jobs],
+  );
 
   // state ตัวกรอง/ยอดสรุปของหน้าเงินทดรองจ่าย (อยู่ที่นี่เพื่อไม่ให้รีเซ็ตเมื่อสลับหน้า)
   const advancesView = useAdvancesView(advances);
@@ -305,6 +347,15 @@ export default function DashboardClient({
     toastTimer.current = setTimeout(() => setToastMsg(null), 4000);
   }
 
+  // เที่ยวรถ / เงินทดรองจ่ายที่ไม่ได้มากับหน้าแรก → ดึงทีหลังเมื่อจำเป็น
+  const deferred = useDeferredDatasets({
+    initialDeferred: deferredData,
+    page,
+    setTransport,
+    setAdvances,
+    showToast,
+  });
+
   /* ==========================================================================
    * 5. REAL-TIME DATA SYNCHRONIZATION
    * ซิงก์ข้อมูลสดจาก SharePoint Excel ผ่าน API Route
@@ -322,6 +373,10 @@ export default function DashboardClient({
         if (Array.isArray(data.jobs)) setJobs(data.jobs);
         if (Array.isArray(data.transport)) setTransport(data.transport);
         if (Array.isArray(data.advances)) setAdvances(data.advances);
+        deferred.markLoaded([
+          ...(Array.isArray(data.transport) ? (["transport"] as const) : []),
+          ...(Array.isArray(data.advances) ? (["advances"] as const) : []),
+        ]);
         if (data.qualityAlerts) setQualityAlerts(data.qualityAlerts);
         if (Array.isArray(data.snapshots)) setSnapshots(data.snapshots);
         setIsStale(false);
@@ -329,7 +384,7 @@ export default function DashboardClient({
           showToast(
             `ซิงก์ข้อมูลสดจาก SharePoint สำเร็จ (${
               data.totalJobs ?? data.jobs?.length ?? 0
-            } งาน)`
+            } งาน)`,
           );
         }
       }
@@ -349,8 +404,10 @@ export default function DashboardClient({
   const handleJobUpdated = (updatedJob: JobRecord) => {
     setJobs((prev) =>
       prev.map((j) =>
-        (updatedJob.id ? j.id === updatedJob.id : j.jobNo === updatedJob.jobNo) ? updatedJob : j
-      )
+        (updatedJob.id ? j.id === updatedJob.id : j.jobNo === updatedJob.jobNo)
+          ? updatedJob
+          : j,
+      ),
     );
     setHighlightedJobNo(updatedJob.jobNo);
     setTimeout(() => {
@@ -390,7 +447,12 @@ export default function DashboardClient({
                   src="/assets/perkin-logo.png"
                   alt="Perkin Logistics"
                   height={28}
-                  style={{ height: "28px", maxHeight: "28px", width: "auto", objectFit: "contain" }}
+                  style={{
+                    height: "28px",
+                    maxHeight: "28px",
+                    width: "auto",
+                    objectFit: "contain",
+                  }}
                   className="h-7 w-auto object-contain"
                 />
               </div>
@@ -421,7 +483,11 @@ export default function DashboardClient({
               { id: "freight", label: "AIR/OCEAN FREIGHT", icon: Globe2 },
               { id: "companies", label: "งานรายบริษัท", icon: Building2 },
               { id: "soa", label: "SOA", icon: ReceiptText },
-              { id: "upload", label: "นำเข้าไฟล์ FWD", icon: UploadCloud },
+              {
+                id: "upload",
+                label: "นำเข้าและประมวลผลไฟล์",
+                icon: UploadCloud,
+              },
               {
                 id: "safety",
                 label: "สำรองและกู้คืน",
@@ -431,32 +497,34 @@ export default function DashboardClient({
             ]
               .filter((item) => canSee(item.id as PageKey))
               .map((item) => {
-              const Icon = item.icon;
-              const active = page === item.id;
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => {
-                    setPage(item.id as PageKey);
-                    setJobsCompletedDay(null);
-                    setFreightQuery("");
-                    setSidebarOpen(false);
-                  }}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold transition-[background-color,color] duration-150 cursor-pointer ${
-                    active
-                      ? "bg-[#0c2340] text-white shadow-xs border border-white/10"
-                      : "text-slate-300 hover:bg-white/5 hover:text-white"
-                  }`}
-                  aria-current={active ? "page" : undefined}
-                >
-                  <Icon className={`w-4 h-4 shrink-0 ${active ? "text-[#f56a22]" : "text-slate-400"}`} />
-                  <span className="truncate">{item.label}</span>
-                  {active && (
-                    <span className="ml-auto w-1.5 h-1.5 rounded-full bg-[#f56a22]" />
-                  )}
-                </button>
-              );
-            })}
+                const Icon = item.icon;
+                const active = page === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    onClick={() => {
+                      setPage(item.id as PageKey);
+                      setJobsCompletedDay(null);
+                      setFreightQuery("");
+                      setSidebarOpen(false);
+                    }}
+                    className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold transition-[background-color,color] duration-150 cursor-pointer ${
+                      active
+                        ? "bg-[#0c2340] text-white shadow-xs border border-white/10"
+                        : "text-slate-300 hover:bg-white/5 hover:text-white"
+                    }`}
+                    aria-current={active ? "page" : undefined}
+                  >
+                    <Icon
+                      className={`w-4 h-4 shrink-0 ${active ? "text-[#f56a22]" : "text-slate-400"}`}
+                    />
+                    <span className="truncate">{item.label}</span>
+                    {active && (
+                      <span className="ml-auto w-1.5 h-1.5 rounded-full bg-[#f56a22]" />
+                    )}
+                  </button>
+                );
+              })}
           </nav>
         </div>
 
@@ -467,12 +535,16 @@ export default function DashboardClient({
           </div>
           <div className="min-w-0 flex-1">
             <div className="text-[11px] text-slate-400">เข้าสู่ระบบเป็น</div>
-            <div className="text-sm font-semibold truncate">{currentUser || "—"}</div>
+            <div className="text-sm font-semibold truncate">
+              {currentUser || "—"}
+            </div>
           </div>
           <button
             type="button"
             onClick={async () => {
-              await fetch("/api/auth/logout", { method: "POST" }).catch(() => null);
+              await fetch("/api/auth/logout", { method: "POST" }).catch(
+                () => null,
+              );
               window.location.replace("/login");
             }}
             title="ออกจากระบบ"
@@ -526,34 +598,34 @@ export default function DashboardClient({
 
             {/* ส่งออกข้อมูลปัจจุบันของเว็บ (ไม่ใช่ไฟล์ Booking Report) */}
             {fullAccess && (
-            <a
-              href="/api/export"
-              download
-              aria-label="ดาวน์โหลดข้อมูลปัจจุบันของเว็บเป็นไฟล์ Excel"
-              className="hidden sm:flex items-center gap-1.5 h-9 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-[background-color,border-color] duration-150 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-[#0d7a5f] btn-press shadow-2xs"
-              title="ข้อมูลปัจจุบันของเว็บ — ไม่ใช่ไฟล์ 2026 Booking Report ห้ามนำไปทับบน SharePoint"
-            >
-              <FileSpreadsheet className="w-4 h-4 text-[#0d7a5f]" />
-              <span>ส่งออก Excel</span>
-            </a>
+              <a
+                href="/api/export"
+                download
+                aria-label="ดาวน์โหลดข้อมูลปัจจุบันของเว็บเป็นไฟล์ Excel"
+                className="hidden sm:flex items-center gap-1.5 h-9 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-[background-color,border-color] duration-150 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-[#0d7a5f] btn-press shadow-2xs"
+                title="ข้อมูลปัจจุบันของเว็บ — ไม่ใช่ไฟล์ 2026 Booking Report ห้ามนำไปทับบน SharePoint"
+              >
+                <FileSpreadsheet className="w-4 h-4 text-[#0d7a5f]" />
+                <span>ส่งออก Excel</span>
+              </a>
             )}
 
             {/* ทางลัดไปหน้าอัปโหลดไฟล์ FWD */}
             {canSee("upload") && (
-            <button
-              type="button"
-              onClick={() => setPage("upload")}
-              aria-label="เปิดหน้าต่างอัปโหลดไฟล์ FWD และใบขน"
-              className={`h-9 px-3 rounded-lg border text-xs font-semibold flex items-center gap-1.5 transition-[background-color,border-color,color] duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-[#0c2948] btn-press ${
-                page === "upload"
-                  ? "bg-[#0c2948] border-[#0c2948] text-white shadow-xs"
-                  : "bg-white border-slate-200 hover:bg-slate-50 text-slate-700 shadow-2xs"
-              }`}
-              title="โยนไฟล์รายงาน FWD เพื่ออัปเดตอัตโนมัติ"
-            >
-              <UploadCloud className="w-4 h-4 text-[#f56a22]" />
-              <span>อัปโหลด FWD</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => setPage("upload")}
+                aria-label="เปิดหน้าต่างอัปโหลดไฟล์ FWD และใบขน"
+                className={`h-9 px-3 rounded-lg border text-xs font-semibold flex items-center gap-1.5 transition-[background-color,border-color,color] duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-[#0c2948] btn-press ${
+                  page === "upload"
+                    ? "bg-[#0c2948] border-[#0c2948] text-white shadow-xs"
+                    : "bg-white border-slate-200 hover:bg-slate-50 text-slate-700 shadow-2xs"
+                }`}
+                title="โยนไฟล์รายงาน FWD เพื่ออัปเดตอัตโนมัติ"
+              >
+                <UploadCloud className="w-4 h-4 text-[#f56a22]" />
+                <span>อัปโหลด FWD</span>
+              </button>
             )}
           </div>
         </header>
@@ -563,8 +635,12 @@ export default function DashboardClient({
          * ------------------------------------------------------------------ */}
         <main className="p-4 lg:p-8 max-w-[1600px] w-full mx-auto">
           {isStale && (
-            <div role="alert" className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900">
-              เชื่อมต่อฐานข้อมูลไม่ได้ ข้อมูลที่แสดงเป็นข้อมูลสำรองซึ่งอาจเก่า กรุณางดแก้ไขหรืออัปโหลด แล้วกด “รีเฟรชข้อมูล” อีกครั้ง
+            <div
+              role="alert"
+              className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900"
+            >
+              เชื่อมต่อฐานข้อมูลไม่ได้ ข้อมูลที่แสดงเป็นข้อมูลสำรองซึ่งอาจเก่า
+              กรุณางดแก้ไขหรืออัปโหลด แล้วกด “รีเฟรชข้อมูล” อีกครั้ง
             </div>
           )}
           <div key={page} className="animate-view-in space-y-6">
@@ -602,123 +678,134 @@ export default function DashboardClient({
               />
             )}
 
-          {/* VIEW 3: INLAND TRANSPORT FLEET */}
-          {page === "transport" && (
-            <TransportTable
-              transport={transport}
-              onSelectJobNo={(jobNo) => openJob(jobNo)}
-            />
-          )}
+            {/* หน้าที่รอข้อมูลชุดที่โหลดทีหลัง (เที่ยวรถ / เงินทดรองจ่าย) */}
+            {deferred.waitingFor(page) && <TableSkeleton />}
 
-          {/* VIEW 4: SHIPPING ADVANCES & CLEARING */}
-          {page === "advances" && (
-            <AdvancesView
-              view={advancesView}
-              jobNoSet={jobNoSet}
-              onSelectJobNo={openJob}
-              onImported={setAdvances}
-              showToast={showToast}
-            />
-          )}
+            {/* VIEW 3: INLAND TRANSPORT FLEET */}
+            {page === "transport" && !deferred.waitingFor(page) && (
+              <TransportTable
+                transport={transport}
+                onSelectJobNo={(jobNo) => openJob(jobNo)}
+              />
+            )}
 
-          {/* VIEW: AIR/OCEAN FREIGHT */}
-          {page === "freight" && (
-            <FreightView
-              dataset={freight}
-              onDatasetChange={setFreight}
-              showToast={showToast}
-              initialQuery={freightQuery}
-            />
-          )}
+            {/* VIEW 4: SHIPPING ADVANCES & CLEARING */}
+            {page === "advances" && !deferred.waitingFor(page) && (
+              <AdvancesView
+                view={advancesView}
+                jobNoSet={jobNoSet}
+                onSelectJobNo={openJob}
+                onImported={setAdvances}
+                showToast={showToast}
+              />
+            )}
 
-          {/* VIEW: Statement of Account */}
-          {page === "soa" && <SoaView showToast={showToast} initial={initialSoa} />}
+            {/* VIEW: AIR/OCEAN FREIGHT */}
+            {page === "freight" && (
+              <FreightView
+                dataset={freight}
+                onDatasetChange={setFreight}
+                showToast={showToast}
+                initialQuery={freightQuery}
+              />
+            )}
 
-          {/* VIEW: จำนวนงานรายบริษัท */}
-          {page === "companies" && (
-            <CompanyJobsView
-              jobs={overviewJobs}
-              onSelectJobNo={openJob}
-              onOpenFreight={(jobNo) => {
-                setFreightQuery(jobNo);
-                setPage("freight");
-              }}
-            />
-          )}
+            {/* VIEW: Statement of Account */}
+            {page === "soa" && (
+              <SoaView showToast={showToast} initial={initialSoa} />
+            )}
 
-          {/* VIEW 5: UPLOAD & AUTO-UPDATE PIPELINE (STAGING SANDBOX) */}
-          {page === "upload" && (
-            <StagingUploadView
-              jobs={jobs}
-              transport={transport}
-              onApplyUpload={(updatedJobs, summaryText, keepPage) => {
-                setJobs(updatedJobs);
-                if (!keepPage) setPage("overview");
-                showToast(summaryText);
-              }}
-              onApplyTransportUpload={(updatedTransport, summaryText, keepPage) => {
-                setTransport(updatedTransport);
-                if (!keepPage) setPage("transport");
-                showToast(summaryText);
-              }}
-              onSyncNow={() => handleSyncNow()}
-              showToast={showToast}
-            />
-          )}
+            {/* VIEW: จำนวนงานรายบริษัท */}
+            {page === "companies" && (
+              <CompanyJobsView
+                jobs={overviewJobs}
+                onSelectJobNo={openJob}
+                onOpenFreight={(jobNo) => {
+                  setFreightQuery(jobNo);
+                  setPage("freight");
+                }}
+              />
+            )}
 
-          {page === "activity" && <ActivityLogView />}
+            {/* VIEW 5: UPLOAD & AUTO-UPDATE PIPELINE (STAGING SANDBOX) */}
+            {page === "upload" && !deferred.waitingFor(page) && (
+              <StagingUploadView
+                jobs={jobs}
+                transport={transport}
+                onApplyUpload={(updatedJobs, summaryText, keepPage) => {
+                  setJobs(updatedJobs);
+                  if (!keepPage) setPage("overview");
+                  showToast(summaryText);
+                }}
+                onApplyTransportUpload={(
+                  updatedTransport,
+                  summaryText,
+                  keepPage,
+                ) => {
+                  setTransport(updatedTransport);
+                  if (!keepPage) setPage("transport");
+                  showToast(summaryText);
+                }}
+                onSyncNow={() => handleSyncNow()}
+                showToast={showToast}
+                freight={freight}
+                onFreightChange={setFreight}
+              />
+            )}
 
-          {/* VIEW 6: DATA SAFETY & RECOVERY */}
-          {page === "safety" && (
-            <SafetyRecoveryView
-              qualityAlerts={qualityAlerts}
-              snapshots={snapshots}
-              isSyncing={isSyncing}
-              onSyncNow={() => handleSyncNow(true)}
-              showToast={showToast}
-              onSelectJobNo={(jobNo) => openJob(jobNo)}
-            />
-          )}
-        </div>
-      </main>
-    </div>
+            {page === "activity" && <ActivityLogView />}
 
-    {/* --------------------------------------------------------------------
-     * SLIDE-OVER DRAWER FOR JOB INSPECTION & WEB-TO-EXCEL EDITING
-     * -------------------------------------------------------------------- */}
-    <JobDrawer
-      selectedJob={selectedJob}
-      sameNoJobs={sameNoJobs}
-      onSelectRow={(id) => {
-        setDrawerInitialEdit(false);
-        setSelectedJobId(id);
-      }}
-      onClose={() => {
-        setDrawerInitialEdit(false);
-        setSelectedJobNo(null);
-      }}
-      onJobUpdated={handleJobUpdated}
-      showToast={showToast}
-      initialEdit={drawerInitialEdit}
-    />
-
-    {/* --------------------------------------------------------------------
-     * GLOBAL TOAST NOTIFICATION WITH SMOOTH SLIDE-UP & PROGRESS COUNTDOWN
-     * -------------------------------------------------------------------- */}
-    {toastMsg && (
-      <div
-        key={toastMsg}
-        role="status"
-        aria-live="polite"
-        className="fixed bottom-5 right-5 z-50 bg-[#071a2f] text-white pl-4 pr-5 py-3 rounded-[10px] shadow-2xl border border-white/15 flex items-center gap-2.5 text-[13.5px] animate-toast-in overflow-hidden"
-      >
-        <span className="w-2.5 h-2.5 rounded-full bg-[#f56a22] animate-pulse shrink-0" />
-        <span className="font-medium">{toastMsg}</span>
-        <div className="absolute bottom-0 left-0 right-0 h-[2.5px] bg-white/10 overflow-hidden">
-          <div className="h-full bg-[#f56a22] animate-toast-progress" />
-        </div>
+            {/* VIEW 6: DATA SAFETY & RECOVERY */}
+            {page === "safety" && (
+              <SafetyRecoveryView
+                qualityAlerts={qualityAlerts}
+                snapshots={snapshots}
+                isSyncing={isSyncing}
+                onSyncNow={() => handleSyncNow(true)}
+                showToast={showToast}
+                onSelectJobNo={(jobNo) => openJob(jobNo)}
+              />
+            )}
+          </div>
+        </main>
       </div>
-    )}
+
+      {/* --------------------------------------------------------------------
+       * SLIDE-OVER DRAWER FOR JOB INSPECTION & WEB-TO-EXCEL EDITING
+       * -------------------------------------------------------------------- */}
+      <JobDrawer
+        selectedJob={selectedJob}
+        sameNoJobs={sameNoJobs}
+        onSelectRow={(id) => {
+          setDrawerInitialEdit(false);
+          setSelectedJobId(id);
+        }}
+        onClose={() => {
+          setDrawerInitialEdit(false);
+          setSelectedJobNo(null);
+        }}
+        onJobUpdated={handleJobUpdated}
+        showToast={showToast}
+        initialEdit={drawerInitialEdit}
+      />
+
+      {/* --------------------------------------------------------------------
+       * GLOBAL TOAST NOTIFICATION WITH SMOOTH SLIDE-UP & PROGRESS COUNTDOWN
+       * -------------------------------------------------------------------- */}
+      {toastMsg && (
+        <div
+          key={toastMsg}
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-5 right-5 z-50 bg-[#071a2f] text-white pl-4 pr-5 py-3 rounded-[10px] shadow-2xl border border-white/15 flex items-center gap-2.5 text-[13.5px] animate-toast-in overflow-hidden"
+        >
+          <span className="w-2.5 h-2.5 rounded-full bg-[#f56a22] animate-pulse shrink-0" />
+          <span className="font-medium">{toastMsg}</span>
+          <div className="absolute bottom-0 left-0 right-0 h-[2.5px] bg-white/10 overflow-hidden">
+            <div className="h-full bg-[#f56a22] animate-toast-progress" />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

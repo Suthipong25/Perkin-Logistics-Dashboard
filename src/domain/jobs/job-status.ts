@@ -2,6 +2,7 @@
  * สถานะงาน (Booking → Control → Waiting → Complete) และขั้นตอนพิธีการที่เหลือ
  */
 import type { JobRecord } from "@/types/dashboard";
+import { FREIGHT_ROW_PREFIX } from "@/domain/freight";
 
 export type JobStage = "Booking" | "Control" | "Waiting" | "Completed" | "Cancelled";
 
@@ -133,6 +134,37 @@ export function withJoinBookingStatus(jobs: JobRecord[], sources: JobRecord[] = 
     const src = booking.get(j.joinNo.trim().toUpperCase());
     if (!src || classifyJob(j) !== "Control" || hasOwnProgress(j)) return j;
     return { ...j, status: "Booking", statusDetail: "Job Booking Request", statusRaw: src.statusRaw || "Job Booking Request" };
+  });
+}
+
+const ADVANCED_STATUS: Partial<Record<JobStage, Pick<JobRecord, "status" | "statusDetail">>> = {
+  Control: { status: "In Progress", statusDetail: "Job Control" },
+  Waiting: { status: "In Progress", statusDetail: "Job Waiting" },
+  Completed: { status: "Completed", statusDetail: "Job Complete" },
+};
+
+/**
+ * แถว Freight (id ขึ้นต้น freight:) ได้สถานะจาก JOB SUBMITTED SUMMARY (PDF) ซึ่งอัปโหลดไม่บ่อย
+ * ถ้างานชิปปิ้งที่ JOIN NO ชี้มาที่เลข Freight นั้นไปถึงขั้นที่ไกลกว่า → ใช้ขั้นของงานชิปปิ้ง
+ * เดินหน้าเท่านั้น ไม่ถอยสถานะ และไม่ยืมจากงานที่ยกเลิก
+ */
+export function withJoinAdvancedStatus(rows: JobRecord[], shipping: JobRecord[]): JobRecord[] {
+  const best = new Map<string, JobStage>();
+  for (const s of shipping) {
+    const key = String(s.joinNo || "").replace(/\s*\(.*\)\s*$/, "").trim().toUpperCase();
+    if (!key || s.service === "Transport" || String(s.id || "").startsWith(FREIGHT_ROW_PREFIX)) continue;
+    const stage = classifyJob(s);
+    const cur = best.get(key);
+    if (STAGE_RANK[stage] > (cur ? STAGE_RANK[cur] : -1)) best.set(key, stage);
+  }
+  if (!best.size) return rows;
+  return rows.map((j) => {
+    if (!String(j.id || "").startsWith(FREIGHT_ROW_PREFIX)) return j;
+    const linked = best.get(String(j.jobNo || "").trim().toUpperCase());
+    const own = classifyJob(j);
+    const next = linked && ADVANCED_STATUS[linked];
+    if (!next || own === "Cancelled" || STAGE_RANK[linked] <= STAGE_RANK[own]) return j;
+    return { ...j, ...next, statusRaw: next.statusDetail };
   });
 }
 

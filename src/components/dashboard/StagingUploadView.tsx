@@ -20,9 +20,13 @@ import {
   MissingTripsPanel,
   useStagingSelection,
   useStagingRowEdit,
+  FreightStatusPreview,
+  type FreightPdfPreview,
   type MissingTrip,
 } from "./staging";
 import { buildJobIndex } from "@/lib/job-match";
+import type { FreightDataset, FreightRecord } from "@/lib/freight-parser";
+import { applyJobSummaryPdfs, diffFreightStatus, isPdfFile, saveFreightDataset } from "@/lib/freight-summary-import";
 
 export type { StagingRecord, StagingTransportRecord };
 
@@ -37,6 +41,9 @@ interface StagingUploadViewProps {
   ) => void;
   onSyncNow: () => void;
   showToast: (msg: string) => void;
+  /** ชุดข้อมูล Freight ปัจจุบัน — ใช้กับไฟล์ JOB SUBMITTED SUMMARY (.pdf) */
+  freight?: FreightDataset;
+  onFreightChange?: (dataset: FreightDataset) => void;
 }
 
 export function StagingUploadView({
@@ -46,6 +53,8 @@ export function StagingUploadView({
   onApplyTransportUpload,
   onSyncNow,
   showToast,
+  freight,
+  onFreightChange,
 }: StagingUploadViewProps) {
   const [, setUploadFile] = useState<{ name: string; size: number } | null>(
     null
@@ -170,10 +179,87 @@ export function StagingUploadView({
     setUploadSummary(null);
   };
 
-  // Upload handler
-  const handleNativeFilesUpload = async (files: File[]) => {
-    if (!files || files.length === 0) return;
-    setUploadedFilesList(files.map((f) => ({ name: f.name, size: f.size })));
+  // PDF สรุปงาน (JOB SUBMITTED SUMMARY) ที่อ่านแล้ว รอยืนยันก่อนบันทึก — เก็บชุดข้อมูล Freight ที่จะบันทึกไว้คู่กัน
+  const [freightPreview, setFreightPreview] = useState<
+    (FreightPdfPreview & { records: FreightRecord[]; sources: string[] }) | null
+  >(null);
+  const [savingFreight, setSavingFreight] = useState(false);
+
+  /** อ่าน PDF → หางานที่สถานะเปลี่ยน (ยังไม่บันทึก) */
+  const readJobSummaryPdfs = async (pdfs: File[]) => {
+    if (!freight || !onFreightChange) {
+      showToast("ยังนำเข้า PDF สรุปงานจากหน้านี้ไม่ได้ (ไม่มีข้อมูล Freight)");
+      return null;
+    }
+    const res = await applyJobSummaryPdfs(pdfs, freight.records);
+    return {
+      fileNames: res.names,
+      notes: res.notes,
+      changes: diffFreightStatus(freight.records, res.records),
+      records: res.records,
+      sources: Array.from(new Set([...freight.sources, ...res.names])),
+    };
+  };
+
+  /** บันทึกสถานะ Freight จาก PDF ลงฐานข้อมูล */
+  const saveFreightPreview = async (p: NonNullable<typeof freightPreview>) => {
+    if (!onFreightChange || savingRef.current) return false;
+    savingRef.current = true;
+    setSavingFreight(true);
+    try {
+      const saved = await saveFreightDataset(p.records, p.sources);
+      onFreightChange(saved.dataset);
+      showToast(
+        saved.ok
+          ? `บันทึกสถานะ Freight แล้ว ${p.changes.length} งาน`
+          : `แสดงผลแล้วแต่ยังไม่ได้บันทึก: ${saved.error}`,
+      );
+      return saved.ok;
+    } catch (err) {
+      showToast(`บันทึกสถานะ Freight ไม่สำเร็จ: ${err instanceof Error ? err.message : String(err)}`);
+      return false;
+    } finally {
+      savingRef.current = false;
+      setSavingFreight(false);
+    }
+  };
+
+  const handleConfirmFreight = async () => {
+    if (freightPreview && (await saveFreightPreview(freightPreview))) setFreightPreview(null);
+  };
+
+  // Upload handler — PDF สรุปงานอ่านบนเบราว์เซอร์ ที่เหลือส่งเข้า /api/uploads ตามเดิม
+  const handleNativeFilesUpload = async (dropped: File[]) => {
+    if (!dropped || dropped.length === 0) return;
+    const pdfs = dropped.filter(isPdfFile);
+    const files = dropped.filter((f) => !isPdfFile(f));
+    setFreightPreview(null);
+
+    if (pdfs.length > 0) {
+      setUploadedFilesList(dropped.map((f) => ({ name: f.name, size: f.size })));
+      setIsProcessing(true);
+      setUploadProgress(1);
+      try {
+        const preview = await readJobSummaryPdfs(pdfs);
+        if (preview && preview.fileNames.length === 0) {
+          showToast(preview.notes.join(" · "));
+        } else if (preview && autoApplyOnDrop) {
+          await saveFreightPreview(preview);
+        } else if (preview) {
+          setFreightPreview(preview);
+          showToast(`อ่าน PDF สำเร็จ · สถานะ Freight เปลี่ยน ${preview.changes.length} งาน · ตรวจสอบแล้วกดบันทึก`);
+        }
+      } catch (err) {
+        showToast(`อ่าน PDF ไม่สำเร็จ: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      if (files.length === 0) {
+        setIsProcessing(false);
+        setUploadProgress(4);
+        return;
+      }
+    }
+
+    setUploadedFilesList(dropped.map((f) => ({ name: f.name, size: f.size })));
     setUploadFile({
       name: files.length === 1 ? files[0].name : `${files.length} ไฟล์`,
       size: files.reduce((acc, f) => acc + f.size, 0),
@@ -574,8 +660,21 @@ export function StagingUploadView({
         countLockedOld={countLockedOld}
         countUnchanged={countUnchanged}
         onSmartSyncAll={handleSmartSyncAll}
-        onClearAll={handleClearAll}
+        onClearAll={() => {
+          handleClearAll();
+          setFreightPreview(null);
+        }}
       />
+
+      {/* 1.5 สถานะงาน Freight จาก PDF สรุปงาน */}
+      {freightPreview && (
+        <FreightStatusPreview
+          preview={freightPreview}
+          saving={savingFreight}
+          onConfirm={handleConfirmFreight}
+          onCancel={() => setFreightPreview(null)}
+        />
+      )}
 
       {/* 2. STAGING JOBS TABLE */}
       {stagingData && stagingData.length > 0 && (
