@@ -31,14 +31,22 @@ export function hasTransportInvoice(t: TransportRecord): boolean {
 
 /**
  * สถานะงานขนส่ง:
+ *  - Cancelled = ยกเลิก (บันทึกไว้ในสถานะเดิม) — มาก่อนทุกกฎ
+ *  - มีสถานะ ERP (จาก PDF สรุปงานแผนก TRUCK) → ใช้ตามนั้น: Complete / Booking / อื่น ๆ = Control
+ *  ไม่มีสถานะ ERP:
  *  - Complete  = ออกใบแจ้งหนี้แล้ว (มี INV / IV)
  *  - Booking   = ยังไม่ถึงวันส่ง (หรือยังไม่มีวันส่ง)
  *  - Control   = ถึงวันส่งแล้ว แต่ยังไม่ออกใบแจ้งหนี้
- *  - Cancelled = ยกเลิก (บันทึกไว้ในสถานะเดิม)
  */
 export function transportStatus(t: TransportRecord, today: string = todayBangkok()): TransportStatus {
   const s = String(t.status || "");
   if (s.includes("ยกเลิก") || /cancel/i.test(s)) return "Cancelled";
+  const erp = String(t.erpStatus || "").toLowerCase();
+  if (erp) {
+    if (erp.includes("complete")) return "Complete";
+    if (erp.includes("booking")) return "Booking";
+    return "Control";
+  }
   if (hasTransportInvoice(t)) return "Complete";
   const d = transportDeliveryDate(t);
   if (!d || today < d) return "Booking";

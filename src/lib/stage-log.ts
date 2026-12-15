@@ -16,6 +16,8 @@ export interface StageLogEntry {
   stage: JobStage;
   /** วันที่ (เวลาไทย) YYYY-MM-DD */
   date: string;
+  /** สถานะก่อนหน้า (null = บันทึกครั้งแรกที่ระบบเห็นงาน) */
+  from: string | null;
 }
 
 export async function insertStageChanges(db: Pool | PoolClient, changes: StageChange[]): Promise<void> {
@@ -50,12 +52,17 @@ export async function fetchJobStages(db: Pool | PoolClient, ids: string[]): Prom
 
 export async function fetchStageLog(db: Pool): Promise<StageLogEntry[]> {
   const res = await db.query(
-    `SELECT job_no, new_value,
+    `SELECT job_no, new_value, old_value,
             to_char(changed_at AT TIME ZONE 'Asia/Bangkok', 'YYYY-MM-DD') AS d
        FROM public.job_history
       WHERE field_name = $1
       ORDER BY changed_at`,
     [STAGE_FIELD]
   );
-  return res.rows.map((r) => ({ key: String(r.job_no), stage: r.new_value as JobStage, date: String(r.d) }));
+  return res.rows.map((r) => ({
+    key: String(r.job_no),
+    stage: r.new_value as JobStage,
+    date: String(r.d),
+    from: r.old_value ? String(r.old_value) : null,
+  }));
 }

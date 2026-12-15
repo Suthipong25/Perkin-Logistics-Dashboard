@@ -10,10 +10,14 @@ import {
   type JobSummaryRow,
 } from "@/lib/freight-parser";
 import { readPdfText } from "@/lib/pdf-text";
+import { parseTruckSummaryText } from "@/lib/transport-summary";
 
 export const isPdfFile = (f: File) => /\.pdf$/i.test(f.name);
 
-/** อ่าน PDF ทีละไฟล์แล้วนำสถานะเข้างานที่มีอยู่ — ไฟล์ที่ไม่ใช่สรุปงาน Freight จะถูกข้ามพร้อมหมายเหตุ */
+/**
+ * อ่าน PDF ทีละไฟล์ แล้วนำสถานะเข้างาน Freight ที่มีอยู่ และเก็บสถานะเที่ยวรถ (TS) จากแผนก TRUCK ไว้ใน truck
+ * ไฟล์ที่ไม่ใช่สรุปงาน AIR / SEA / TRUCK จะถูกข้ามพร้อมหมายเหตุ
+ */
 export async function applyJobSummaryPdfs(
   files: File[],
   records: FreightRecord[],
@@ -23,29 +27,36 @@ export async function applyJobSummaryPdfs(
   names: string[];
   changed: number;
   summaries: Map<string, JobSummaryRow>[];
+  truck: Map<string, string>;
 }> {
   let next = records;
   let changed = 0;
   const notes: string[] = [];
   const names: string[] = [];
   const summaries: Map<string, JobSummaryRow>[] = [];
+  const truck = new Map<string, string>();
   for (const file of files) {
-    const summary = parseJobSummaryText(await readPdfText(await file.arrayBuffer()));
-    if (summary.size === 0) {
-      notes.push(`${file.name}: ไม่พบงาน Freight (ต้องเป็น JOB SUBMITTED SUMMARY แผนก AIR หรือ SEA)`);
+    const text = await readPdfText(await file.arrayBuffer());
+    const summary = parseJobSummaryText(text);
+    const trips = parseTruckSummaryText(text);
+    if (summary.size === 0 && trips.size === 0) {
+      notes.push(`${file.name}: ไม่พบงาน (ต้องเป็น JOB SUBMITTED SUMMARY แผนก AIR, SEA หรือ TRUCK)`);
       continue;
     }
+    names.push(file.name);
+    trips.forEach((status, tripNo) => truck.set(tripNo, status));
+    if (trips.size > 0) notes.push(`${file.name}: เที่ยวรถ ${trips.size} เที่ยว`);
+    if (summary.size === 0) continue;
     summaries.push(summary);
     const res = applyJobSummary(next, summary);
     next = res.records;
     changed += res.changed;
-    names.push(file.name);
     notes.push(
       `${file.name}: สถานะ ${res.matched} งาน (เปลี่ยน ${res.changed})` +
         (res.unknown ? ` · ไม่พบในรายการ Freight ${res.unknown} งาน` : ""),
     );
   }
-  return { records: next, notes, names, changed, summaries };
+  return { records: next, notes, names, changed, summaries, truck };
 }
 
 export interface FreightStatusChange {

@@ -27,6 +27,7 @@ import {
 import { buildJobIndex } from "@/lib/job-match";
 import type { FreightDataset, JobSummaryRow } from "@/lib/freight-parser";
 import { applyJobSummaryPdfs, diffFreightStatus, isPdfFile, saveJobSummariesToLatest } from "@/lib/freight-summary-import";
+import { diffTripErpStatus } from "@/lib/transport-summary";
 
 export type { StagingRecord, StagingTransportRecord };
 
@@ -185,38 +186,68 @@ export function StagingUploadView({
   >(null);
   const [savingFreight, setSavingFreight] = useState(false);
 
-  /** อ่าน PDF → หางานที่สถานะเปลี่ยน (ยังไม่บันทึก) */
+  /** อ่าน PDF → หางาน Freight / เที่ยวรถที่สถานะเปลี่ยน (ยังไม่บันทึก) */
   const readJobSummaryPdfs = async (pdfs: File[]) => {
     if (!freight || !onFreightChange) {
       showToast("ยังนำเข้า PDF สรุปงานจากหน้านี้ไม่ได้ (ไม่มีข้อมูล Freight)");
       return null;
     }
     const res = await applyJobSummaryPdfs(pdfs, freight.records);
+    const trip = diffTripErpStatus(transport, res.truck);
+    const notes = [...res.notes];
+    if (res.truck.size > 0) {
+      notes.push(
+        transport.length === 0
+          ? "เที่ยวรถ: ยังไม่มีข้อมูลตารางเดินรถในหน้านี้ (หรือไม่มีสิทธิ์) จึงไม่บันทึกสถานะเที่ยวรถ"
+          : `เที่ยวรถ: บันทึกสถานะ ERP ${trip.updates.length} เที่ยว · สถานะบนหน้าจอเปลี่ยน ${trip.changes.length} เที่ยว` +
+              (trip.unknown ? ` · ไม่พบในตารางเดินรถ ${trip.unknown} เที่ยว` : ""),
+      );
+    }
     return {
       fileNames: res.names,
-      notes: res.notes,
+      notes,
       changes: diffFreightStatus(freight.records, res.records),
+      tripChanges: trip.changes,
+      tripUpdates: trip.updates,
       summaries: res.summaries,
     };
   };
 
-  /** บันทึกสถานะ Freight จาก PDF ลงฐานข้อมูล */
+  /** บันทึกสถานะเที่ยวรถ (ERP) — ส่งแค่เลข TS + สถานะ ค่าอื่นของเที่ยวรถในฐานข้อมูลไม่ถูกแตะ */
+  const saveTripErpStatus = async (updates: { tripNo: string; transportNo: string; erpStatus: string }[]) => {
+    const resp = await fetch("/api/uploads", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "apply_transport", trips: updates }),
+    });
+    const res = await resp.json().catch(() => ({}));
+    if (!resp.ok || !res.ok) throw new Error(res.error || `HTTP ${resp.status}`);
+    const msg = `บันทึกสถานะเที่ยวรถจาก ERP แล้ว ${updates.length} เที่ยว`;
+    if (onApplyTransportUpload && Array.isArray(res.transport)) onApplyTransportUpload(res.transport, msg, true);
+    else onSyncNow();
+    return msg;
+  };
+
+  /** บันทึกสถานะ Freight และเที่ยวรถจาก PDF ลงฐานข้อมูล */
   const saveFreightPreview = async (p: NonNullable<typeof freightPreview>) => {
     if (!onFreightChange || savingRef.current) return false;
     savingRef.current = true;
     setSavingFreight(true);
+    const done: string[] = [];
     try {
-      // ใส่สถานะลงข้อมูลล่าสุดใน DB (ไม่ใช่ชุดที่เปิดค้างไว้) — กันงานที่คนอื่นเพิ่งนำเข้าหาย
-      const saved = await saveJobSummariesToLatest(p.summaries, p.fileNames);
-      if (saved.ok && saved.dataset) onFreightChange(saved.dataset);
-      showToast(
-        saved.ok
-          ? `บันทึกสถานะ Freight แล้ว ${p.changes.length} งาน`
-          : `บันทึกสถานะ Freight ไม่สำเร็จ: ${saved.error}`,
-      );
-      return saved.ok;
+      if (p.summaries.length > 0) {
+        // ใส่สถานะลงข้อมูลล่าสุดใน DB (ไม่ใช่ชุดที่เปิดค้างไว้) — กันงานที่คนอื่นเพิ่งนำเข้าหาย
+        const saved = await saveJobSummariesToLatest(p.summaries, p.fileNames);
+        if (!saved.ok) throw new Error(`Freight: ${saved.error}`);
+        if (saved.dataset) onFreightChange(saved.dataset);
+        done.push(`บันทึกสถานะ Freight แล้ว ${p.changes.length} งาน`);
+      }
+      if (p.tripUpdates.length > 0) done.push(await saveTripErpStatus(p.tripUpdates));
+      showToast(done.join(" · ") || "ไม่มีสถานะที่ต้องบันทึก");
+      return true;
     } catch (err) {
-      showToast(`บันทึกสถานะ Freight ไม่สำเร็จ: ${err instanceof Error ? err.message : String(err)}`);
+      const msg = err instanceof Error ? err.message : String(err);
+      showToast([...done, `บันทึกสถานะไม่สำเร็จ: ${msg}`].join(" · "));
       return false;
     } finally {
       savingRef.current = false;
@@ -247,7 +278,9 @@ export function StagingUploadView({
           await saveFreightPreview(preview);
         } else if (preview) {
           setFreightPreview(preview);
-          showToast(`อ่าน PDF สำเร็จ · สถานะ Freight เปลี่ยน ${preview.changes.length} งาน · ตรวจสอบแล้วกดบันทึก`);
+          showToast(
+            `อ่าน PDF สำเร็จ · สถานะเปลี่ยน Freight ${preview.changes.length} งาน / เที่ยวรถ ${preview.tripChanges.length} เที่ยว · ตรวจสอบแล้วกดบันทึก`,
+          );
         }
       } catch (err) {
         showToast(`อ่าน PDF ไม่สำเร็จ: ${err instanceof Error ? err.message : String(err)}`);

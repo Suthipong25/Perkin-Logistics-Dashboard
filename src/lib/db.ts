@@ -249,7 +249,8 @@ export async function fetchTransportFromPostgres(): Promise<TransportRecord[] | 
         NULLIF(delivery_by, '') AS "deliveryBy",
         NULLIF(delivery_request_date, '') AS "deliveryRequestDate",
         NULLIF(delivery_actual_date, '') AS "deliveryActualDate",
-        NULLIF(invoice_no, '') AS "invoiceNo"
+        NULLIF(invoice_no, '') AS "invoiceNo",
+        NULLIF(erp_status, '') AS "erpStatus"
       FROM public.transport_trips
       ORDER BY trip_no ASC;
     `);
@@ -616,11 +617,11 @@ export async function upsertJobsToPostgres(
 const TRANSPORT_COLS = [
   "trip_no", "job_no", "customer", "driver", "truck_type", "deliver_date", "status", "pod",
   "driver_name", "transporter", "plate_no", "pickup_location", "pickup_date", "delivery_location", "return_depot",
-  "join_no", "delivery_by", "delivery_request_date", "delivery_actual_date", "invoice_no"
+  "join_no", "delivery_by", "delivery_request_date", "delivery_actual_date", "invoice_no", "erp_status"
 ];
 
 /** ตรวจคอลัมน์ Transport Performance แบบ read-only ก่อน (หลีกเลี่ยง ALTER TABLE ACCESS EXCLUSIVE lock ทุก cold start) */
-const EXTRA_TRANSPORT_COLS = ["join_no", "delivery_by", "delivery_request_date", "delivery_actual_date", "invoice_no"];
+const EXTRA_TRANSPORT_COLS = ["join_no", "delivery_by", "delivery_request_date", "delivery_actual_date", "invoice_no", "erp_status"];
 const transportSchemaReady = new WeakMap<Pool, Promise<void>>();
 function ensureTransportColumns(poolInstance: Pool): Promise<void> {
   let ready = transportSchemaReady.get(poolInstance);
@@ -639,7 +640,8 @@ function ensureTransportColumns(poolInstance: Pool): Promise<void> {
             ADD COLUMN IF NOT EXISTS delivery_by TEXT,
             ADD COLUMN IF NOT EXISTS delivery_request_date TEXT,
             ADD COLUMN IF NOT EXISTS delivery_actual_date TEXT,
-            ADD COLUMN IF NOT EXISTS invoice_no TEXT;
+            ADD COLUMN IF NOT EXISTS invoice_no TEXT,
+            ADD COLUMN IF NOT EXISTS erp_status TEXT;
         `);
       })
       .catch((err) => {
@@ -698,7 +700,8 @@ async function executeTransportUpsertOnPool(poolInstance: Pool, trips: any[], ch
           t.deliveryBy || "",
           t.deliveryRequestDate || null,
           t.deliveryActualDate || null,
-          t.invoiceNo || ""
+          t.invoiceNo || "",
+          t.erpStatus || ""
         ];
 
         for (const v of rowVals) {

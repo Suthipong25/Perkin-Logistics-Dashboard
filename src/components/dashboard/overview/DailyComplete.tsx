@@ -66,7 +66,7 @@ export function DailyCompleteCard({
 }
 
 /* ==========================================================================
- * แผง "สรุป Job Complete รายวัน" (พับได้)
+ * แผง "สรุปปิดงานรายวัน" (พับได้) — ปิดงาน = เข้า Job Waiting หรือ Job Complete
  * ========================================================================== */
 const OPEN_KEY = "jobs.dailyComplete.open";
 
@@ -139,7 +139,7 @@ export function DailyCompletePanel({
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
         <div className="flex items-center gap-2 text-sm font-semibold text-[#073766]">
           <CalendarCheck className="w-4 h-4 text-emerald-700" />
-          <span>สรุป Job Complete รายวัน</span>
+          <span>สรุปปิดงานรายวัน</span>
           <span className="text-xs font-normal text-slate-500">· ตามตัวกรองบริการ / ลูกค้า / CS</span>
         </div>
         <div className="flex items-center gap-2">

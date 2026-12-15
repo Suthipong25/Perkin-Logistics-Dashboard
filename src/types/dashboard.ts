@@ -109,8 +109,10 @@ export interface TransportRecord {
   deliveryRequestDate?: string | null;
   /** Delivery Actually Date */
   deliveryActualDate?: string | null;
-  /** Inv No. (IV/INV...) — มีแล้วถือว่างาน Complete */
+  /** Inv No. (IV/INV...) — มีแล้วถือว่างาน Complete (เมื่อยังไม่มีสถานะ ERP) */
   invoiceNo?: string;
+  /** สถานะใน ERP จาก JOB SUBMITTED SUMMARY แผนก TRUCK (.pdf) เช่น "Job Complete" — ใช้ก่อนกฎ INV / วันส่ง */
+  erpStatus?: string;
 }
 
 export interface QualityReport {

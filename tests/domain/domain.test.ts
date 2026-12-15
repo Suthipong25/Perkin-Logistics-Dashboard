@@ -100,6 +100,16 @@ describe("transport status", () => {
     expect(transportStatus(makeTrip({ tripNo: "T", deliverDate: "2026-11-10" } as never), today)).toBe("Control");
     expect(transportStatus(makeTrip({ tripNo: "T", status: "ยกเลิก" } as never), today)).toBe("Cancelled");
   });
+
+  it("ERP status from the TRUCK summary PDF wins over invoice / delivery date", () => {
+    // ERP ปิดงานแล้วแต่ยังไม่มีเลข INV ในระบบ
+    expect(transportStatus(makeTrip({ tripNo: "T", deliverDate: "2026-11-10", erpStatus: "Job Complete" } as never), today)).toBe("Complete");
+    // ออก IV แล้ว แต่ ERP ยังเป็น Control
+    expect(transportStatus(makeTrip({ tripNo: "T", invoiceNo: "IV26110230", erpStatus: "Job Control" } as never), today)).toBe("Control");
+    expect(transportStatus(makeTrip({ tripNo: "T", erpStatus: "Job Booking Request" } as never), today)).toBe("Booking");
+    // ยกเลิกในระบบยังชนะ
+    expect(transportStatus(makeTrip({ tripNo: "T", status: "ยกเลิก", erpStatus: "Job Control" } as never), today)).toBe("Cancelled");
+  });
 });
 
 describe("time", () => {
