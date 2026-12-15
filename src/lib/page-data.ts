@@ -7,8 +7,12 @@ import type { PageKey } from "@/lib/permissions";
 export type DeferrableDataset = "transport" | "advances";
 export const DEFERRABLE_DATASETS: readonly DeferrableDataset[] = ["transport", "advances"];
 
-/** หน้าที่แสดงไม่ได้จนกว่าจะมีข้อมูลชุดนั้น */
+/**
+ * หน้าที่แสดงไม่ได้จนกว่าจะมีข้อมูลชุดนั้น
+ * ภาพรวม: KPI / ยอดรวม / กราฟ นับเที่ยวรถด้วย — ถ้าแสดงก่อนมีข้อมูลจะเห็นยอดผิด (Transport 0)
+ */
 const PAGE_NEEDS: Partial<Record<PageKey, readonly DeferrableDataset[]>> = {
+  overview: ["transport"],
   transport: ["transport"],
   upload: ["transport"],
   advances: ["advances"],
@@ -21,7 +25,7 @@ export function datasetsNeededBy(page: PageKey): readonly DeferrableDataset[] {
 
 /**
  * ข้อมูลที่โหลดเบื้องหลังทันทีหลังหน้าแรกแสดง (ไม่ต้องรอผู้ใช้เปิดหน้า)
- * เที่ยวรถ: หน้าภาพรวมมีสรุปงานขนส่ง จึงดึงต่อทันที · เงินทดรองจ่าย: ดึงเมื่อเปิดหน้านั้น
+ * เที่ยวรถ: หน้าภาพรวม (หน้าที่เปิดบ่อยสุด) ต้องใช้ จึงดึงต่อทันทีเมื่อเปิดหน้าอื่นก่อน · เงินทดรองจ่าย: ดึงเมื่อเปิดหน้านั้น
  */
 export const PREFETCH_AFTER_LOAD: readonly DeferrableDataset[] = ["transport"];
 

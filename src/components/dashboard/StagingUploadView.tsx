@@ -25,8 +25,8 @@ import {
   type MissingTrip,
 } from "./staging";
 import { buildJobIndex } from "@/lib/job-match";
-import type { FreightDataset, FreightRecord } from "@/lib/freight-parser";
-import { applyJobSummaryPdfs, diffFreightStatus, isPdfFile, saveFreightDataset } from "@/lib/freight-summary-import";
+import type { FreightDataset, JobSummaryRow } from "@/lib/freight-parser";
+import { applyJobSummaryPdfs, diffFreightStatus, isPdfFile, saveJobSummariesToLatest } from "@/lib/freight-summary-import";
 
 export type { StagingRecord, StagingTransportRecord };
 
@@ -181,7 +181,7 @@ export function StagingUploadView({
 
   // PDF สรุปงาน (JOB SUBMITTED SUMMARY) ที่อ่านแล้ว รอยืนยันก่อนบันทึก — เก็บชุดข้อมูล Freight ที่จะบันทึกไว้คู่กัน
   const [freightPreview, setFreightPreview] = useState<
-    (FreightPdfPreview & { records: FreightRecord[]; sources: string[] }) | null
+    (FreightPdfPreview & { summaries: Map<string, JobSummaryRow>[] }) | null
   >(null);
   const [savingFreight, setSavingFreight] = useState(false);
 
@@ -196,8 +196,7 @@ export function StagingUploadView({
       fileNames: res.names,
       notes: res.notes,
       changes: diffFreightStatus(freight.records, res.records),
-      records: res.records,
-      sources: Array.from(new Set([...freight.sources, ...res.names])),
+      summaries: res.summaries,
     };
   };
 
@@ -207,12 +206,13 @@ export function StagingUploadView({
     savingRef.current = true;
     setSavingFreight(true);
     try {
-      const saved = await saveFreightDataset(p.records, p.sources);
-      onFreightChange(saved.dataset);
+      // ใส่สถานะลงข้อมูลล่าสุดใน DB (ไม่ใช่ชุดที่เปิดค้างไว้) — กันงานที่คนอื่นเพิ่งนำเข้าหาย
+      const saved = await saveJobSummariesToLatest(p.summaries, p.fileNames);
+      if (saved.ok && saved.dataset) onFreightChange(saved.dataset);
       showToast(
         saved.ok
           ? `บันทึกสถานะ Freight แล้ว ${p.changes.length} งาน`
-          : `แสดงผลแล้วแต่ยังไม่ได้บันทึก: ${saved.error}`,
+          : `บันทึกสถานะ Freight ไม่สำเร็จ: ${saved.error}`,
       );
       return saved.ok;
     } catch (err) {

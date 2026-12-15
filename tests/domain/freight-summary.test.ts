@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { itemsToLines } from "@/lib/pdf-text";
 import { applyJobSummary, parseJobSummaryText, type FreightRecord } from "@/lib/freight-parser";
-import { diffFreightStatus } from "@/lib/freight-summary-import";
+import { diffFreightStatus, saveJobSummariesToLatest } from "@/lib/freight-summary-import";
 
 const rec = (jobNo: string, status: string): FreightRecord =>
   ({ jobNo, mode: "SI", jobDate: "", customer: "เดิม", status, openDate: "", daysOpen: 0 }) as unknown as FreightRecord;
@@ -65,5 +65,44 @@ describe("diffFreightStatus", () => {
       ["SI1", "Job Control", "Job Complete"],
       ["SI3", "", "Job Control"],
     ]);
+  });
+});
+
+describe("saveJobSummariesToLatest", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("applies PDF statuses to the latest DB data, so jobs added by someone else are kept", async () => {
+    // เบราว์เซอร์นี้เปิดไว้ตอนมีแค่ SI1 — ระหว่างนั้นคนอื่นนำเข้า SI2 แล้ว
+    const latest = { ok: true, records: [rec("SI1", "Job Control"), rec("SI2", "")], sources: ["report.xls"] };
+    const posted: { records: FreightRecord[]; sources: string[] }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: { method?: string; body?: string }) => {
+        if (init?.method === "POST") {
+          posted.push(JSON.parse(String(init.body)));
+          return { ok: true, json: async () => ({ ok: true }) };
+        }
+        return { ok: true, json: async () => latest };
+      }),
+    );
+    const summary = new Map([["SI1", { status: "Job Complete", customer: "", openDate: "", daysOpen: 0 }]]);
+
+    const res = await saveJobSummariesToLatest([summary as never], ["doc (4).pdf"]);
+
+    expect(res.ok).toBe(true);
+    expect(posted).toHaveLength(1);
+    expect(posted[0].records.map((r) => [r.jobNo, r.status])).toEqual([
+      ["SI1", "Job Complete"],
+      ["SI2", ""],
+    ]);
+    expect(posted[0].sources).toEqual(["report.xls", "doc (4).pdf"]);
+  });
+
+  it("does not save when the latest data cannot be loaded", async () => {
+    const fetchMock = vi.fn(async () => ({ ok: false, status: 503, json: async () => ({ ok: false }) }));
+    vi.stubGlobal("fetch", fetchMock);
+    const res = await saveJobSummariesToLatest([], ["doc.pdf"]);
+    expect(res.ok).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

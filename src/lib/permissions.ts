@@ -39,6 +39,7 @@ const USER_ACCESS: Record<string, Access> = {
       "/api/sync", // ปุ่มรีเฟรช (ตัดข้อมูลที่ไม่มีสิทธิ์ออก)
       "/api/uploads", // นำเข้าไฟล์ FWD
       "/api/stage-log", // วันที่ปิดงานรายวัน (route ตัด log ของ Freight ออกเมื่อไม่มีสิทธิ์)
+      "/api/dashboard", // ข้อมูลที่หน้าเว็บโหลดทีหลัง (?include=) — route ส่งเฉพาะชุดที่มีสิทธิ์
     ],
   },
   pkoversea: {
@@ -50,6 +51,7 @@ const USER_ACCESS: Record<string, Access> = {
       "/api/soa", // SOA
       "/api/sync", // ปุ่มรีเฟรช (ตัดข้อมูลที่ไม่มีสิทธิ์ออก)
       "/api/stage-log", // การ์ดปิดงานวันนี้ในหน้าภาพรวม
+      "/api/dashboard", // ข้อมูลที่หน้าเว็บโหลดทีหลัง (?include=) — route ส่งเฉพาะชุดที่มีสิทธิ์
     ],
   },
 };

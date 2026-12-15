@@ -2,7 +2,13 @@
  * นำเข้าสถานะงาน Freight จาก JOB SUBMITTED SUMMARY (.pdf) และบันทึกชุดข้อมูล Freight
  * ใช้จากหน้า "นำเข้าและประมวลผลไฟล์" (ทำงานบนเบราว์เซอร์ — อ่าน PDF ด้วย pdfjs)
  */
-import { applyJobSummary, parseJobSummaryText, type FreightDataset, type FreightRecord } from "@/lib/freight-parser";
+import {
+  applyJobSummary,
+  parseJobSummaryText,
+  type FreightDataset,
+  type FreightRecord,
+  type JobSummaryRow,
+} from "@/lib/freight-parser";
 import { readPdfText } from "@/lib/pdf-text";
 
 export const isPdfFile = (f: File) => /\.pdf$/i.test(f.name);
@@ -11,17 +17,25 @@ export const isPdfFile = (f: File) => /\.pdf$/i.test(f.name);
 export async function applyJobSummaryPdfs(
   files: File[],
   records: FreightRecord[],
-): Promise<{ records: FreightRecord[]; notes: string[]; names: string[]; changed: number }> {
+): Promise<{
+  records: FreightRecord[];
+  notes: string[];
+  names: string[];
+  changed: number;
+  summaries: Map<string, JobSummaryRow>[];
+}> {
   let next = records;
   let changed = 0;
   const notes: string[] = [];
   const names: string[] = [];
+  const summaries: Map<string, JobSummaryRow>[] = [];
   for (const file of files) {
     const summary = parseJobSummaryText(await readPdfText(await file.arrayBuffer()));
     if (summary.size === 0) {
       notes.push(`${file.name}: ไม่พบงาน Freight (ต้องเป็น JOB SUBMITTED SUMMARY แผนก AIR หรือ SEA)`);
       continue;
     }
+    summaries.push(summary);
     const res = applyJobSummary(next, summary);
     next = res.records;
     changed += res.changed;
@@ -31,7 +45,7 @@ export async function applyJobSummaryPdfs(
         (res.unknown ? ` · ไม่พบในรายการ Freight ${res.unknown} งาน` : ""),
     );
   }
-  return { records: next, notes, names, changed };
+  return { records: next, notes, names, changed, summaries };
 }
 
 export interface FreightStatusChange {
@@ -66,4 +80,24 @@ export async function saveFreightDataset(
     dataset: { records, sources, generatedAt: json.generatedAt || new Date().toISOString() },
     error: json.error || (res.ok ? undefined : res.statusText),
   };
+}
+
+/**
+ * บันทึกสถานะจาก PDF ลงข้อมูล Freight "ล่าสุดในฐานข้อมูล" ไม่ใช่ชุดที่โหลดไว้ในเบราว์เซอร์
+ * /api/freight บันทึกแบบแทนทั้งชุด (งานที่ไม่อยู่ในชุดจะถูกลบ) — ถ้าส่งชุดเก่าที่เปิดค้างไว้
+ * งานที่คนอื่นเพิ่งนำเข้าระหว่างนั้นจะหายไป จึงต้องดึงชุดล่าสุดมาก่อนแล้วค่อยใส่สถานะ
+ */
+export async function saveJobSummariesToLatest(
+  summaries: Map<string, JobSummaryRow>[],
+  fileNames: string[],
+): Promise<{ ok: boolean; dataset?: FreightDataset; error?: string }> {
+  const res = await fetch("/api/freight", { cache: "no-store" });
+  const latest = await res.json().catch(() => ({}));
+  if (!res.ok || !latest.ok || !Array.isArray(latest.records)) {
+    return { ok: false, error: latest.error || "ดึงข้อมูล Freight ล่าสุดไม่สำเร็จ ยังไม่ได้บันทึก" };
+  }
+  let records: FreightRecord[] = latest.records;
+  for (const summary of summaries) records = applyJobSummary(records, summary).records;
+  const sources = Array.from(new Set([...(latest.sources ?? []), ...fileNames]));
+  return saveFreightDataset(records, sources);
 }
