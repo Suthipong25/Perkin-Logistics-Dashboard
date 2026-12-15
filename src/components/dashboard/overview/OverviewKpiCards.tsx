@@ -79,7 +79,7 @@ export function OverviewKpiCards({ stats, onNavigateJobs, segmentKeys, extra }: 
   return (
     <div
       className={`grid grid-cols-1 sm:grid-cols-2 gap-4 ${
-        extra ? "xl:grid-cols-[repeat(4,minmax(0,1fr))_minmax(0,1.4fr)]" : "xl:grid-cols-4"
+        extra ? "xl:grid-cols-5" : "xl:grid-cols-4"
       }`}
     >
       {/* KPI 1: ปริมาณชิปเมนต์รวม */}
@@ -87,7 +87,6 @@ export function OverviewKpiCards({ stats, onNavigateJobs, segmentKeys, extra }: 
         <div>
           <div className="flex items-center justify-between text-xs text-slate-500 font-medium">
             <span>ปริมาณชิปเมนต์รวม</span>
-            <span className="text-[11px] font-mono text-slate-400">VOLUME</span>
           </div>
           <div className="mt-2 text-[38px] font-extrabold leading-tight tracking-tight num text-[#0c2340]">
             {fmtNum(stats.total)}
@@ -125,9 +124,6 @@ export function OverviewKpiCards({ stats, onNavigateJobs, segmentKeys, extra }: 
         <div>
           <div className="flex items-center justify-between text-xs text-slate-500 font-medium">
             <span>ปิดงานสำเร็จ</span>
-            <span className="text-[11px] font-mono text-emerald-700 font-semibold">
-              DELIVERY
-            </span>
           </div>
           <div className="mt-2 text-[38px] font-extrabold leading-tight tracking-tight num text-emerald-700">
             {fmtNum(stats.completed)}
@@ -164,9 +160,6 @@ export function OverviewKpiCards({ stats, onNavigateJobs, segmentKeys, extra }: 
         <div>
           <div className="flex items-center justify-between text-xs text-slate-500 font-medium">
             <span>กำลังดำเนินการ</span>
-            <span className="text-[11px] font-mono text-amber-700 font-semibold">
-              ACTIVE
-            </span>
           </div>
           <div className="mt-2 text-[38px] font-extrabold leading-tight tracking-tight num text-[#0c2340]">
             {fmtNum(stats.open)}
@@ -227,13 +220,6 @@ export function OverviewKpiCards({ stats, onNavigateJobs, segmentKeys, extra }: 
               }
             >
               งานเลยกำหนด ETD
-            </span>
-            <span
-              className={`text-[11px] font-mono font-semibold ${
-                stats.overdue > 0 ? "text-rose-700" : "text-slate-400"
-              }`}
-            >
-              {stats.overdue > 0 ? "ATTENTION" : "CLEARED"}
             </span>
           </div>
           <div

@@ -13,7 +13,7 @@
  *    - อัตราปิดงานสำเร็จ (Completed Rate)
  *    - งานกำลังดำเนินการ (In Progress / Job Control / Job Waiting)
  *    - งานที่ต้องเร่งติดตาม (Action Required: เลยกำหนด ETD)
- * 3. สัดส่วนงานแยกตามบริการ (ServiceBreakdown) สลับมุมมองแถบสัดส่วนและตาราง Matrix
+ * 3. สัดส่วนงานแยกตามบริการ (ServiceBreakdown) แสดงเป็นตาราง Matrix
  * 4. กราฟแนวโน้มปริมาณงานรายเดือน (Monthly Trend Chart) แบบ SVG โต้ตอบได้
  * 5. ตารางงานค้างที่ต้องเร่งติดตาม (OverdueJobsTable)
  * ============================================================================
@@ -517,7 +517,7 @@ export default function OverviewView({
             today={today}
             selectedDay={null}
             onSelectDay={(day) => onNavigateCompletedDay(day ?? today)}
-            hint="ชี้แท่งเพื่อดูรายวัน · คลิกเพื่อดูงานในทะเบียนชิปเมนต์"
+            hint="คลิกตัวเลขเพื่อดูงานในทะเบียนชิปเมนต์"
           />
         }
       />

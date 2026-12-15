@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
-import { fmtNum, fmtMonth, pct } from "@/lib/dashboard-helpers";
+import React from "react";
+import { fmtNum, fmtMonth } from "@/lib/dashboard-helpers";
 
 export interface MatrixRow {
   key: string;
@@ -29,13 +29,10 @@ interface ServiceBreakdownProps {
       cancelled?: number;
     };
     matrixRows: MatrixRow[];
-    services: MatrixRow[];
   };
 }
 
 export function ServiceBreakdown({ monthFilter, stats }: ServiceBreakdownProps) {
-  const [serviceViewMode, setServiceViewMode] = useState<"bars" | "matrix">("bars");
-
   return (
     <section className="bg-white rounded-xl border border-slate-200/90 flex flex-col shadow-xs overflow-hidden">
       <div className="px-5 py-4 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-3 bg-white">
@@ -55,48 +52,17 @@ export function ServiceBreakdown({ monthFilter, stats }: ServiceBreakdownProps) 
           </p>
         </div>
 
-        <div className="flex items-center gap-4">
-          <div className="text-right">
-            <span className="font-extrabold font-mono text-[17px] text-[#0c2340] tabular-nums">
-              {fmtNum(stats.matrixTotals.total)}
-            </span>
-            <span className="text-xs text-slate-500 ml-1">
-              {monthFilter === "all" ? "รายการ" : "งาน"}
-            </span>
-          </div>
-
-          {/* Segmented View Switcher */}
-          <div className="inline-flex rounded-lg bg-slate-100 p-0.5 border border-slate-200 text-xs">
-            <button
-              type="button"
-              onClick={() => setServiceViewMode("bars")}
-              className={`px-3 py-1 rounded-md font-semibold transition-[background-color,color,box-shadow] duration-150 flex items-center gap-1.5 cursor-pointer ${
-                serviceViewMode === "bars"
-                  ? "bg-white text-[#0c2340] shadow-xs"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-              aria-label="แสดงแบบแถบสัดส่วน Bars"
-            >
-              <span>แถบสัดส่วน</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setServiceViewMode("matrix")}
-              className={`px-3 py-1 rounded-md font-semibold transition-[background-color,color,box-shadow] duration-150 flex items-center gap-1.5 cursor-pointer ${
-                serviceViewMode === "matrix"
-                  ? "bg-white text-[#0c2340] shadow-xs"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-              aria-label="แสดงแบบตารางสรุป Matrix"
-            >
-              <span>ตารางสรุป</span>
-            </button>
-          </div>
+        <div className="text-right">
+          <span className="font-extrabold font-mono text-[17px] text-[#0c2340] tabular-nums">
+            {fmtNum(stats.matrixTotals.total)}
+          </span>
+          <span className="text-xs text-slate-500 ml-1">
+            {monthFilter === "all" ? "รายการ" : "งาน"}
+          </span>
         </div>
       </div>
 
-      {serviceViewMode === "matrix" ? (
-        /* Matrix Table View */
+      {/* Matrix Table View */}
         <div className="overflow-x-auto flex-1 flex flex-col justify-between">
           <table className="w-full border-collapse text-left text-[13px]">
             <thead>
@@ -257,155 +223,6 @@ export function ServiceBreakdown({ monthFilter, stats }: ServiceBreakdownProps) 
             </span>
           </div>
         </div>
-      ) : (
-        /* Visual Bars View */
-        <div className="p-5 space-y-4 flex-1 flex flex-col justify-between">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-10 gap-y-5">
-            {stats.services.map((sv) => {
-              return (
-                <div key={sv.key} className="space-y-1.5">
-                  <div className="grid grid-cols-1 sm:grid-cols-[136px_1fr_72px] items-center gap-2 sm:gap-3.5">
-                    <div>
-                      <div className="text-[15px] font-bold text-[#102238] leading-tight">
-                        {sv.name}
-                      </div>
-                      <div className="text-[11.5px] text-[#6e7e91] font-mono mt-0.5">
-                        {sv.code}
-                      </div>
-                    </div>
-
-                    <div className="space-y-1.5 min-w-0">
-                      {/* Progress Bar เรียง: Booking Request -> Control -> Waiting -> Complete */}
-                      <div className="h-3 rounded-full bg-[#eef2f6] flex overflow-hidden shadow-2xs">
-                        {/* 1. Job Booking Request */}
-                        <div
-                          style={{
-                            width: `${pct(sv.booking, sv.total)}%`,
-                            backgroundColor: "#8b5cf6",
-                          }}
-                          className="transition-[width] duration-500 ease-out"
-                          title={`Job Booking Request: ${sv.booking} งาน`}
-                        />
-                        {/* 2. Job Control */}
-                        <div
-                          style={{
-                            width: `${pct(sv.control, sv.total)}%`,
-                            backgroundColor: "#0284c7",
-                          }}
-                          className="transition-[width] duration-500 ease-out"
-                          title={`Job Control: ${sv.control} งาน`}
-                        />
-                        {/* 3. Job Waiting */}
-                        <div
-                          style={{
-                            width: `${pct(sv.waiting, sv.total)}%`,
-                            backgroundColor: "#f56a22",
-                          }}
-                          className="transition-[width] duration-500 ease-out"
-                          title={`Job Waiting: ${sv.waiting} งาน`}
-                        />
-                        {/* 4. Job Complete */}
-                        <div
-                          style={{
-                            width: `${pct(sv.completed, sv.total)}%`,
-                            backgroundColor: "#0d7a5f",
-                          }}
-                          className="transition-[width] duration-500 ease-out"
-                          title={`Job Complete: ${sv.completed} งาน`}
-                        />
-                        {/* 5. ยกเลิก */}
-                        <div
-                          style={{
-                            width: `${pct(sv.cancelled || 0, sv.total)}%`,
-                            backgroundColor: "#94a3b8",
-                          }}
-                          className="transition-[width] duration-500 ease-out"
-                          title={`ยกเลิก: ${sv.cancelled || 0} งาน`}
-                        />
-                      </div>
-
-                      {/* Sub-labels เรียง: Booking -> Control -> Waiting -> Complete */}
-                      <div className="flex items-center justify-between text-[11px] font-medium font-mono tabular-nums px-0.5">
-                        <span
-                          className="text-[#6d28d9] inline-flex items-center gap-1"
-                          title={`Job Booking Request: ${sv.booking} งาน`}
-                        >
-                          <span className="w-1.5 h-1.5 rounded-full bg-[#8b5cf6]" />
-                          {fmtNum(sv.booking)} Booking
-                        </span>
-                        <span
-                          className="text-[#0284c7] inline-flex items-center gap-1"
-                          title={`Job Control: ${sv.control} งาน`}
-                        >
-                          <span className="w-1.5 h-1.5 rounded-full bg-[#0284c7]" />
-                          {fmtNum(sv.control)} Control
-                        </span>
-                        <span
-                          className="text-[#c2410c] inline-flex items-center gap-1"
-                          title={`Job Waiting: ${sv.waiting} งาน`}
-                        >
-                          <span className="w-1.5 h-1.5 rounded-full bg-[#f56a22]" />
-                          {fmtNum(sv.waiting)} Waiting
-                        </span>
-                        <span
-                          className="text-[#0d7a5f] inline-flex items-center gap-1"
-                          title={`Job Complete: ${sv.completed} งาน`}
-                        >
-                          <span className="w-1.5 h-1.5 rounded-full bg-[#0d7a5f]" />
-                          {fmtNum(sv.completed)} Complete
-                        </span>
-                        {(sv.cancelled || 0) > 0 && (
-                          <span
-                            className="text-[#64748b] inline-flex items-center gap-1"
-                            title={`ยกเลิก: ${sv.cancelled} งาน`}
-                          >
-                            <span className="w-1.5 h-1.5 rounded-full bg-[#94a3b8]" />
-                            {fmtNum(sv.cancelled || 0)} ยกเลิก
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="text-right">
-                      <span className="font-extrabold text-[15.5px] font-mono text-[#102238] tabular-nums">
-                        {fmtNum(sv.total)}
-                      </span>
-                      <span className="text-[11.5px] text-[#6e7e91] ml-1">งาน</span>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          <div className="pt-3 border-t border-[#dce2e8] flex flex-wrap items-center justify-between text-xs text-[#526275]">
-            <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
-              <span className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-[#8b5cf6]" />
-                <span className="font-semibold text-[#6d28d9]">Job Booking Request</span>
-              </span>
-              <span className="text-slate-300 select-none font-bold">&gt;</span>
-              <span className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-[#0284c7]" />
-                <span className="font-semibold text-[#0284c7]">Job Control</span>
-              </span>
-              <span className="text-slate-300 select-none font-bold">&gt;</span>
-              <span className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-[#f56a22]" />
-                <span className="font-semibold text-[#c2410c]">Job Waiting</span>
-              </span>
-              <span className="text-slate-300 select-none font-bold">&gt;</span>
-              <span className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-[#0d7a5f]" />
-                <span className="font-semibold text-[#0d7a5f]">Job Complete</span>
-              </span>
-            </div>
-            <span className="text-[11px] text-[#6e7e91]">
-              ลำดับสถานะตามกระบวนการ FWD System
-            </span>
-          </div>
-        </div>
-      )}
     </section>
   );
 }

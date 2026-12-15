@@ -1,9 +1,9 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { CalendarCheck, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, TrendingDown, TrendingUp } from "lucide-react";
+import { CalendarCheck, ChevronDown, ChevronLeft, ChevronRight, ChevronUp } from "lucide-react";
 import { fmtNum, SERVICES } from "@/lib/dashboard-helpers";
-import { fmtDayShort, fmtMonthFull, shiftDay } from "@/lib/completion";
+import { fmtDayShort, fmtMonthFull } from "@/lib/completion";
 
 export interface DayStat {
   total: number;
@@ -13,7 +13,6 @@ export interface DayStat {
   estimated: number;
 }
 
-const SPARK_DAYS = 14;
 const SERVICE_ORDER: string[] = SERVICES.map((s) => s.code);
 
 /* ==========================================================================
@@ -24,101 +23,44 @@ export function DailyCompleteCard({
   today,
   selectedDay,
   onSelectDay,
-  hint = "ชี้แท่งเพื่อดูรายวัน · คลิกเพื่อกรองตาราง",
+  hint = "คลิกตัวเลขเพื่อกรองตาราง",
 }: {
   stats: Map<string, DayStat>;
   today: string;
   selectedDay: string | null;
   onSelectDay: (day: string | null) => void;
-  /** ข้อความใต้การ์ดเมื่อไม่ได้ชี้แท่ง (บอกว่าคลิกแล้วเกิดอะไร) */
+  /** ข้อความใต้การ์ด (บอกว่าคลิกแล้วเกิดอะไร) */
   hint?: string;
 }) {
-  const [hover, setHover] = useState<string | null>(null);
-
-  const days = useMemo(
-    () => Array.from({ length: SPARK_DAYS }, (_, i) => shiftDay(today, i - (SPARK_DAYS - 1))),
-    [today]
-  );
-  const count = (d: string) => stats.get(d)?.total ?? 0;
-  const todayCount = count(today);
-  const diff = todayCount - count(shiftDay(today, -1));
-  const monthKey = today.slice(0, 7);
-  let monthTotal = 0;
-  stats.forEach((v, d) => {
-    if (d.startsWith(monthKey) && d <= today) monthTotal += v.total;
-  });
-  const max = Math.max(1, ...days.map(count));
+  const todayCount = stats.get(today)?.total ?? 0;
   const active = selectedDay === today;
-
-  const tip = hover
-    ? `${fmtDayShort(hover)}: ปิด ${fmtNum(count(hover))} งาน`
-    : hint;
 
   return (
     <div
-      className={`w-full bg-white rounded-xl p-5 shadow-xs flex flex-col justify-between card-hover-lift animate-fade-in-up [animation-delay:240ms] border-2 transition-[border-color,background-color] duration-150 ${
-        active ? "border-emerald-600 bg-emerald-50/40" : "border-emerald-500/70 hover:border-emerald-600"
+      className={`w-full bg-white rounded-xl border p-5 shadow-xs flex flex-col justify-between card-hover-lift animate-fade-in-up [animation-delay:240ms] transition-[border-color,background-color] duration-150 ${
+        active ? "border-emerald-600 bg-emerald-50/40" : "border-slate-200/90 hover:border-slate-300"
       }`}
     >
-      <div className="flex items-center justify-between text-xs text-slate-500 font-medium">
-        <span>ปิดงานวันนี้ · {fmtDayShort(today)}</span>
-        <span className="text-[11px] font-mono text-emerald-700 font-semibold">COMPLETED</span>
-      </div>
-
-      <div className="mt-2 flex items-end gap-4">
+      <div>
+        <div className="flex items-center justify-between text-xs text-slate-500 font-medium">
+          <span>ปิดงานวันนี้</span>
+        </div>
         <button
           type="button"
           aria-pressed={active}
           aria-label={`ปิดงานวันนี้ ${todayCount} งาน · ${hint}`}
           onClick={() => onSelectDay(active ? null : today)}
-          className="shrink-0 text-left rounded-lg -m-1 p-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+          className="mt-2 block text-left rounded-lg -m-1 p-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
         >
-          <div className="text-[38px] font-extrabold leading-tight tracking-tight num text-[#0c2340]">
+          <span className="text-[38px] font-extrabold leading-tight tracking-tight num text-[#0c2340]">
             {fmtNum(todayCount)}
-          </div>
-          <div
-            className={`text-xs font-semibold flex items-center gap-1 num ${
-              diff > 0 ? "text-emerald-700" : diff < 0 ? "text-rose-600" : "text-slate-500"
-            }`}
-          >
-            {diff > 0 ? <TrendingUp className="w-3.5 h-3.5" /> : diff < 0 ? <TrendingDown className="w-3.5 h-3.5" /> : null}
-            {diff === 0 ? "เท่าเมื่อวาน" : `${diff > 0 ? "+" : ""}${fmtNum(diff)} จากเมื่อวาน`}
-          </div>
-          <div className="text-[11px] text-slate-400 mt-0.5 num">เดือนนี้ {fmtNum(monthTotal)} งาน</div>
+          </span>
+          <span className="text-xl ml-1 font-semibold text-slate-500">งาน</span>
         </button>
-
-        <div className="flex-1 min-w-0">
-          <div className="flex items-end gap-[3px] h-[52px]" onMouseLeave={() => setHover(null)}>
-            {days.map((d) => {
-              const v = count(d);
-              const isToday = d === today;
-              const isSel = d === selectedDay;
-              return (
-                <button
-                  key={d}
-                  type="button"
-                  aria-pressed={isSel}
-                  aria-label={`${fmtDayShort(d)} ปิด ${v} งาน`}
-                  onMouseEnter={() => setHover(d)}
-                  onFocus={() => setHover(d)}
-                  onBlur={() => setHover(null)}
-                  onClick={() => onSelectDay(isSel ? null : d)}
-                  className={`flex-1 rounded-t-[2px] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 ${
-                    isSel ? "bg-[#0c2340]" : isToday ? "bg-emerald-700" : "bg-emerald-200 hover:bg-emerald-500"
-                  }`}
-                  style={{ height: `${Math.max(3, Math.round((v / max) * 52))}px` }}
-                />
-              );
-            })}
-          </div>
-          <div className="flex justify-between text-[10px] text-slate-400 mt-1">
-            <span>{fmtDayShort(days[0])}</span>
-            <span>วันนี้</span>
-          </div>
-        </div>
+        <div className="mt-1 text-xs text-slate-600">วันที่ {fmtDayShort(today)}</div>
       </div>
 
-      <div className="mt-3 pt-2 border-t border-slate-100 text-[11px] text-slate-500 min-h-[16px] truncate">{tip}</div>
+      <div className="mt-4 pt-3 border-t border-slate-100 text-[11px] text-slate-500 truncate">{hint}</div>
     </div>
   );
 }
